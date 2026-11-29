@@ -90,17 +90,16 @@ class SourceHealthCore(private val clock: () -> Long = { System.currentTimeMilli
 }
 
 /**
- * Atraso progressivo para reconexão de canais ao vivo:
- * - HTTP 401/403: 2,5s (tempo para o painel IPTV liberar a conexão anterior de 1 tela).
- * - Outros erros/EOF: 1s, 2s, 3s, 4s, máx 5s (evita loop em 0ms que gera ban/rate-limit).
+ * Espera antes de reabrir um canal ao vivo que caiu:
+ * - as 3 primeiras vezes, na hora: muitos servidores cortam o .ts a cada poucos segundos e reabrir na hora deixa
+ *   isso quase invisível (esperar 1-5 s a cada corte fazia o "Reconectando" piscar o tempo todo);
+ * - depois, 1 s, 2 s, 3 s... (máx. 5 s), para não ficar em laço com um servidor fora do ar;
+ * - HTTP 401/403: 2,5 s (o painel IPTV de 1 tela liberando a conexão anterior).
  */
 object LiveBackoff {
     fun delayMs(attempt: Int, httpCode: Int = 0): Long = when {
         httpCode == 401 || httpCode == 403 -> 2_500L
-        attempt <= 1 -> 1_000L
-        attempt == 2 -> 2_000L
-        attempt == 3 -> 3_000L
-        attempt == 4 -> 4_000L
-        else -> 5_000L
+        attempt <= 3 -> 0L
+        else -> ((attempt - 3) * 1_000L).coerceAtMost(5_000L)
     }
 }
