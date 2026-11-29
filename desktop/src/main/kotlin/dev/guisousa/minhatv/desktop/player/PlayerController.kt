@@ -80,7 +80,10 @@ class PlayerController {
     private var attempt: Job? = null
     private var watchdog: Job? = null
     private var saver: Job? = null
-    /** Links da fonte atual a tentar (.ts primeiro, depois HLS de reserva — igual à TV). */
+    /**
+     * Links da fonte atual a tentar: HLS primeiro (pelo proxy local), depois o .ts. No VLC o .ts direto cai a cada
+     * poucos segundos em muitos servidores; com o HLS ele toca liso (ver "ao vivo não para mais depois de alguns segundos").
+     */
     private var variants: List<String> = emptyList()
     private var variantIndex = 0
     private var currentUrl: String? = null
@@ -174,7 +177,7 @@ class PlayerController {
         liveRetries = 0
         val url = src.url
         val hls = if (live && !SourceHealth.tsOnly(url)) hlsVariant(url) else null
-        variants = listOfNotNull(url, hls).distinct()
+        variants = listOfNotNull(hls, url).distinct()
         variantIndex = 0
         start(src, startMs)
     }
@@ -259,7 +262,8 @@ class PlayerController {
         }
         val url = sources.getOrNull(sourceIndex)?.url ?: return
         SourceHealth.markWorking(url)
-        if (variants.size > 1 && variantIndex == 0 && !isHls(currentUrl ?: "")) SourceHealth.markTsOnly(url)
+        // o HLS não abriu e o .ts sim: da próxima vez vai direto no .ts
+        if (variants.size > 1 && variantIndex == variants.size - 1) SourceHealth.markTsOnly(url)
     }
 
     private fun onError(why: String) {

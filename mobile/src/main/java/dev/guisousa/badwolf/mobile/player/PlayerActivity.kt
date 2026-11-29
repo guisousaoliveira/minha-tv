@@ -252,7 +252,7 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Reabre a mesma fonte do zero com atraso progressivo (evita loop em 0ms / ban por 1 tela). Devolve false se já tentou 8 vezes seguidas. */
+    /** Reabre a mesma fonte do zero: as 3 primeiras na hora, depois com uma pequena espera ([LiveBackoff]). Devolve false se já tentou 8 vezes seguidas. */
     private fun reopenSame(message: String, httpCode: Int = 0): Boolean {
         if (sameReopens >= 8) return false
         sameReopens++

@@ -50,10 +50,11 @@ class CoreTests {
     fun liveBackoffRespects401AndProgressiveDelay() {
         assertEquals(2_500L, LiveBackoff.delayMs(1, 401))
         assertEquals(2_500L, LiveBackoff.delayMs(1, 403))
-        assertEquals(1_000L, LiveBackoff.delayMs(1))
-        assertEquals(2_000L, LiveBackoff.delayMs(2))
-        assertEquals(3_000L, LiveBackoff.delayMs(3))
-        assertEquals(4_000L, LiveBackoff.delayMs(4))
+        // as 3 primeiras reaberturas são na hora (servidor que corta o .ts a cada poucos segundos)
+        assertEquals(0L, LiveBackoff.delayMs(1))
+        assertEquals(0L, LiveBackoff.delayMs(3))
+        assertEquals(1_000L, LiveBackoff.delayMs(4))
+        assertEquals(2_000L, LiveBackoff.delayMs(5))
         assertEquals(5_000L, LiveBackoff.delayMs(8))
     }
 
