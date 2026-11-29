@@ -1688,9 +1688,10 @@ const Player = {
       return;
     }
     if (this.jaTocou && this.reconexoes < maxRec) {
-      // estava tocando e caiu: reabre a mesma fonte com backoff progressivo (1s -> 2s -> 3s -> 4s -> 5s)
+      // estava tocando e caiu: reabre a mesma fonte. As 3 primeiras na hora (servidor que corta o vídeo a cada
+      // poucos segundos: esperar fazia o carregando piscar o tempo todo); depois 1 s, 2 s, 3 s
       this.reconexoes++;
-      const espera = (httpCode === 401 || httpCode === 403) ? 2500 : Math.min(5000, this.reconexoes * 1000);
+      const espera = (httpCode === 401 || httpCode === 403) ? 2500 : (this.reconexoes <= 3 ? 0 : Math.min(5000, (this.reconexoes - 3) * 1000));
       const pos = this.aoVivo ? 0 : this.video.currentTime;
       const minha = this.tentIdx;
       this.tocouUmaVez = false;
