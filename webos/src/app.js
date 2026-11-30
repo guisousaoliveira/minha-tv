@@ -223,7 +223,7 @@ const Cat = {
       m = JSON.parse(c.texto);
     }
     this.manifesto = m;
-    const nomes = ["categorias", "canais", "inicio", "apelidos"].concat(
+    const nomes = ["categorias", "canais", "inicio", "apelidos", "tmdb"].concat(
       Object.keys(m.partes).filter((p) => p.indexOf("filmes/") === 0 || p.indexOf("series/") === 0));
     let feitas = 0;
     const res = {};
@@ -243,6 +243,11 @@ const Cat = {
     this.canais.forEach((c) => { this.canalPorId[c.id] = c; });
     this.inicio = res.inicio || [];
     this.apelidos = res.apelidos || this.apelidos;
+    // nosso id -> código do TMDB (para buscar fontes extras no Fenix)
+    this.filmeTmdb = {}; this.serieTmdb = {};
+    const tm = res.tmdb || {};
+    Object.keys(tm.f || {}).forEach((k) => { this.filmeTmdb[tm.f[k]] = k; });
+    Object.keys(tm.s || {}).forEach((k) => { this.serieTmdb[tm.s[k]] = k; });
     this.filmePorId = {}; this.seriePorId = {}; this.filmesPorCat = {}; this.seriesPorCat = {};
     Object.keys(res).forEach((n) => {
       const serie = n.indexOf("series/") === 0;
@@ -1358,7 +1363,7 @@ function TelaFilme(card) {
     if (temLeg && !temDub) versao = "leg";
     const p = Usuario.progresso()[k];
     const fontes = () => (ficha && ficha.v ? (ficha.v[versao] || []).concat(ficha.v[versao === "dub" ? "leg" : "dub"] || []) : []);
-    const tocar = (pos) => Player.abrirVod({ titulo: card.t, sub: card.a ? String(card.a) : "", fontes: fontes(), chave: k, inicio: pos || 0 });
+    const tocar = (pos) => Player.abrirVod({ titulo: card.t, sub: card.a ? String(card.a) : "", fontes: fontes(), chave: k, inicio: pos || 0, fenix: { tipo: "f", id: card.id } });
     const add = (t, f, sm) => { const b = h("div.btn.foc", null, [t, sm ? h("span.sm", { text: sm }) : null]); b._ok = f; btns.appendChild(b); return b; };
     let primeiro;
     if (!ficha) primeiro = add("Carregando…", () => {});
@@ -1412,6 +1417,7 @@ function TelaSerie(card) {
     const i = lista.indexOf(ep);
     Player.abrirSerie(card, lista.map((x) => ({
       titulo: card.t, sub: (x[0] ? "T" + x[0] + " · " : "") + "Episódio " + x[1], fontes: fontesDe(x, versao), chave: chaveEp(x[0], x[1]),
+      fenix: { tipo: "s", id: card.id, t: x[0], e: x[1] },
     })), Math.max(0, i), pos || 0);
   };
   const desenharEps = () => {
@@ -1514,6 +1520,78 @@ function TelaSerie(card) {
 // ======================= Player =======================
 
 /** http://host/live/u/p/123.ts ou http://host/u/p/123 -> http://host/live/u/p/123.m3u8 (servidor Xtream). */
+// ======================= Fenix (fonte extra) =======================
+
+/**
+ * Fontes extras de filmes e episódios: o addon "Fenix Plus" do Stremio (/stream/movie/tmdb:<id>.json e, em série,
+ * /stream/series/<imdb>:<t>:<e>.json, com o IMDb tirado da ficha dele). Entram no fim, como reserva; se o addon
+ * não responder em 4 s, o vídeo segue só com as fontes do catálogo. Mesmo addon dos apps Android/Windows (FenixAddon).
+ */
+const Fenix = {
+  BASE: "https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd,cam%7Caudio=dublado,legendado%7C" +
+    "catalogs=populares_movie,populares_series,recentes_movie,recentes_series,episodios_novos%7Cfallback=1",
+  cache: {},
+  imdb: {},
+  json(url) {
+    return Promise.race([
+      fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("demorou")), 4000)),
+    ]);
+  },
+  qualidade(nome) {
+    const n = (nome || "").toLowerCase();
+    if (n.indexOf("4k") >= 0 || n.indexOf("2160") >= 0) return "4K";
+    if (n.indexOf("1080") >= 0) return "FHD";
+    if (n.indexOf("720") >= 0) return "HD";
+    if (n.indexOf("480") >= 0 || /\bsd\b/.test(n)) return "SD";
+    if (n.indexOf("cam") >= 0) return "CAM";
+    return "";
+  },
+  ler(o) {
+    const vistos = {};
+    return ((o && o.streams) || []).filter((s) => s.url && /^https?:/.test(s.url) && !vistos[s.url] && (vistos[s.url] = 1)).map((s) => ({
+      u: s.url,
+      q: [this.qualidade(s.name), "Fenix"].filter(Boolean).join(" "),
+      leg: /legendado/i.test(s.title || ""),
+    }));
+  },
+  async buscar(caminho) {
+    const c = this.cache[caminho];
+    if (c && Date.now() - c.em < 20 * 60000) return c.fontes;
+    const fontes = this.ler(await this.json(this.BASE + "/stream/" + caminho + ".json"));
+    this.cache[caminho] = { em: Date.now(), fontes };
+    return fontes;
+  },
+  /** ref: {tipo: "f"|"s", id, t, e}. Devolve fontes no formato do catálogo ({u, q}), a versão escolhida primeiro. */
+  async fontes(ref) {
+    try {
+      let lista = [];
+      if (ref.tipo === "f") {
+        const tmdb = Cat.filmeTmdb && Cat.filmeTmdb[ref.id];
+        if (!tmdb) return [];
+        lista = await this.buscar("movie/tmdb:" + tmdb);
+      } else {
+        const tmdb = Cat.serieTmdb && Cat.serieTmdb[ref.id];
+        if (!tmdb || !ref.t || !ref.e) return [];
+        let imdb = this.imdb[tmdb];
+        if (!imdb) {
+          const m = await this.json(this.BASE + "/meta/series/tmdb:" + tmdb + ".json");
+          imdb = m && m.meta && m.meta.imdb_id;
+          if (!imdb || imdb.indexOf("tt") !== 0) return [];
+          this.imdb[tmdb] = imdb;
+        }
+        lista = await this.buscar("series/" + imdb + ":" + ref.t + ":" + ref.e);
+      }
+      const querLeg = Usuario.versao() === "leg";
+      return lista.filter((f) => f.leg === querLeg).concat(lista.filter((f) => f.leg !== querLeg))
+        .map((f) => ({ u: f.u, q: f.q + (f.leg ? " · Legendado" : " · Dublado") }));
+    } catch (e) {
+      console.log("fenix: " + e.message);
+      return [];
+    }
+  },
+};
+
 function xtreamHls(url) {
   const m = /^(https?:\/\/[^/]+)\/(.*?)(\?.*)?$/.exec(url);
   if (!m) return null;
@@ -1797,7 +1875,21 @@ const Player = {
   },
   tocarItem(item) {
     this.item = item;
-    this.comecar(item.fontes || [], false);
+    const fontes = item.fontes || [];
+    // sem nenhuma fonte do catálogo: espera o Fenix (até 4 s) antes de dizer que não tem
+    if (!fontes.length && item.fenix) {
+      Fenix.fontes(item.fenix).then((extra) => { if (this.item === item && this.ativo) this.comecar(extra, false); });
+      this.ativo = true; this.aoVivo = false; this.tentativas = []; this.tentIdx = 0;
+    } else {
+      this.comecar(fontes, false);
+      if (item.fenix) {
+        // as do Fenix entram no fim da fila, como reserva (o vídeo já começou pelas do catálogo)
+        Fenix.fontes(item.fenix).then((extra) => {
+          if (this.item !== item || !this.ativo || !extra.length) return;
+          this.tentativas = this.tentativas.concat(this.montarTentativas(extra, false));
+        });
+      }
+    }
     this._retomar = item.inicio || 0;
     this.telaCheia();
   },

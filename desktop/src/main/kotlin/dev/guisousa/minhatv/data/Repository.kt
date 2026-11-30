@@ -3,6 +3,11 @@
 // fica na UserLibrary e os ajustes em Settings. A parte do catálogo é a mesma.
 package dev.guisousa.minhatv.data
 
+import dev.guisousa.minhatv.core.FenixAddon
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -480,10 +485,36 @@ object Repository {
         version = version,
     )
 
-    private fun porVersao(e: Entry, v: Versoes): List<Entry> {
-        val dub = SourceHealth.order(v.dub.map { fonteEntry(e, it, DUB) }) { it.url }
-        val leg = SourceHealth.order(v.leg.map { fonteEntry(e, it, LEG) }) { it.url }
+    /** Fontes do catálogo por versão; as do Fenix ([extra]) entram no fim de cada versão, como reserva. */
+    private fun porVersao(e: Entry, v: Versoes, extra: List<FenixAddon.Fonte> = emptyList()): List<Entry> {
+        val fx = extra.map { x -> fonteEntry(e, Fonte(x.url, listOfNotNull(x.qualidade, "Fenix").joinToString(" ")), if (x.legendado) LEG else DUB) }
+        val dub = SourceHealth.order(v.dub.map { fonteEntry(e, it, DUB) }) { it.url } + fx.filter { it.version == DUB }
+        val leg = SourceHealth.order(v.leg.map { fonteEntry(e, it, LEG) }) { it.url } + fx.filter { it.version == LEG }
         return if (versionFor(e) == LEG) leg + dub else dub + leg
+    }
+
+    /**
+     * Fenix (addon do Stremio, ver [FenixAddon]): busca as fontes extras do filme/episódio junto com a ficha,
+     * esperando no máximo 4 s para não atrasar o play. Sem código do TMDB ou sem resposta: nenhuma.
+     */
+    private fun CoroutineScope.fenixAsync(e: Entry) = async(Dispatchers.IO) {
+        withTimeoutOrNull(4_000) {
+            runInterruptible {
+                runCatching {
+                    when {
+                        e.url.startsWith(F) -> idOf(e.url, F)?.let { filmeTmdb[it] }?.let { FenixAddon.filme(it) }
+                        e.url.startsWith(E) -> {
+                            val p = e.url.removePrefix(E).split(':')
+                            val tmdb = p.getOrNull(0)?.toLongOrNull()?.let { serieTmdb[it] }
+                            val t = p.getOrNull(1)?.toIntOrNull()
+                            val n = p.getOrNull(2)?.toIntOrNull()
+                            if (tmdb != null && t != null && n != null) FenixAddon.episodio(tmdb, t, n) else null
+                        }
+                        else -> null
+                    }
+                }.getOrNull()
+            }
+        }.orEmpty()
     }
 
     /**
@@ -497,17 +528,19 @@ object Repository {
                 val c = idOf(e.url, C)?.let { d?.canalPorId?.get(it) } ?: return emptyList()
                 SourceHealth.order(c.f.map { fonteEntry(e, it, null) }) { it.url }
             }
-            e.url.startsWith(F) -> {
-                val f = catalogo.ficha(false, idOf(e.url, F) ?: return emptyList()) ?: return emptyList()
-                porVersao(e, f.v ?: return emptyList())
+            e.url.startsWith(F) -> coroutineScope {
+                val fx = fenixAsync(e)
+                val v = idOf(e.url, F)?.let { catalogo.ficha(false, it) }?.v
+                if (v == null) { fx.cancel(); emptyList() } else porVersao(e, v, fx.await())
             }
-            e.url.startsWith(E) -> {
+            e.url.startsWith(E) -> coroutineScope {
+                val fx = fenixAsync(e)
                 val p = e.url.removePrefix(E).split(':')
-                val f = catalogo.ficha(true, p.getOrNull(0)?.toLongOrNull() ?: return emptyList()) ?: return emptyList()
+                val f = p.getOrNull(0)?.toLongOrNull()?.let { catalogo.ficha(true, it) }
                 val t = p.getOrNull(1)?.toIntOrNull()
                 val n = p.getOrNull(2)?.toIntOrNull()
-                val ep = Catalogo.episodios(f).firstOrNull { it.temporada == t && it.numero == n } ?: return emptyList()
-                porVersao(e, ep.versoes)
+                val ep = f?.let { Catalogo.episodios(it).firstOrNull { x -> x.temporada == t && x.numero == n } }
+                if (ep == null) { fx.cancel(); emptyList() } else porVersao(e, ep.versoes, fx.await())
             }
             else -> listOf(e)
         }
