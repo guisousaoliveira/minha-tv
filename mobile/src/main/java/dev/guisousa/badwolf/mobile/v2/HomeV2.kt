@@ -211,9 +211,14 @@ private fun Hero(itens: List<TmdbCore.Item>, abrir: (TmdbCore.Item) -> Unit) {
     ) {
         AnimatedContent(atual, transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(700)) }, label = "hero") { i ->
             val it = itens[i]
+            // pôster sem o título escrito, para não repetir o nome embaixo da logo; espera a resposta antes de
+            // mostrar, senão a imagem trocaria na frente da pessoa (sem pôster limpo, fica o normal)
+            val imagem by produceState<String?>(null, it.id) {
+                value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.posterSemTexto(it.tipo, it.id) }.getOrNull() } ?: it.poster
+            }
             // a imagem some aos poucos embaixo (como o .hero-fade-mobile do site), sem corte seco no preto
-            AsyncImage(
-                img(it.poster, "w780"), null,
+            if (imagem != null) AsyncImage(
+                img(imagem, "w780"), null,
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize()
                     .graphicsLayer { scaleX = ken; scaleY = ken; compositingStrategy = CompositingStrategy.Offscreen }
