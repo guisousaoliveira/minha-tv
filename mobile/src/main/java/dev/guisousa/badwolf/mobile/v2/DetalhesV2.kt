@@ -153,7 +153,8 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                         TmdbCore.duracaoTexto(d?.duracao),
                         (d?.generos ?: destaque?.generos ?: ficha?.g).orEmpty().take(2).joinToString(", ").ifBlank { null },
                         "4K".takeIf { destaque?.k4 == true },
-                        Repository.versionName(versoes.single()).takeIf { versoes.size == 1 },
+                        // singleOrNull: com mais de uma versão (dublado + legendado) o single() derrubava o app
+                        versoes.singleOrNull()?.let { Repository.versionName(it) },
                     ),
                     nota = d?.nota ?: 0.0,
                     votos = d?.votos ?: 0,
