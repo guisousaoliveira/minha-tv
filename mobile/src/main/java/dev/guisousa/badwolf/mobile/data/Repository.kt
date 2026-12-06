@@ -590,6 +590,13 @@ object Repository {
         else tmdbFilme[tmdb]?.let { d.filmePorId[it] }?.let { (f, c) -> filmeEntry(d, f, c) }
     }
 
+    /** Código do TMDB de um título nosso ([Entry] de filme ou [Show]), para a tela de Detalhes buscar elenco, trailer etc. */
+    fun tmdbDe(item: Any): Long? = when (item) {
+        is Entry -> if (item.url.startsWith(F)) idOf(item.url, F)?.let { filmeTmdb[it] } else null
+        is Show -> item.key.toLongOrNull()?.let { serieTmdb[it] }
+        else -> null
+    }
+
     fun naLista(item: Any, favs: Set<String> = favorites.value): Boolean = when (item) {
         is Entry -> item.url in favs
         is Show -> isShowFavorite(item, favs)

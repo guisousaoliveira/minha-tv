@@ -93,4 +93,26 @@ class CoreTests {
         assertNull(UpdaterCore.parseRelease(sample, AppPlatform.WINDOWS, "1.0.160"))
         assertTrue(UpdaterCore.compareVersions("1.0.160", "1.0.99") > 0)
     }
+
+    @Test
+    fun tmdbClassificacaoEDuracao() {
+        assertEquals("14", TmdbCore.normalizarClassificacao("A14"))
+        assertEquals("L", TmdbCore.normalizarClassificacao("AL"))
+        assertEquals("L", TmdbCore.normalizarClassificacao("Livre"))
+        assertNull(TmdbCore.normalizarClassificacao("PG-13"))
+        // filme: a classificação do cinema (tipo 3) vale mais que a do streaming
+        val filme = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"type":3,"certification":"R"}]},""" +
+                """{"iso_3166_1":"BR","release_dates":[{"type":4,"certification":"12"},{"type":3,"certification":"16"}]}]}}""",
+        ) as kotlinx.serialization.json.JsonObject
+        assertEquals("16", TmdbCore.classificacaoBr(filme))
+        val serie = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"content_ratings":{"results":[{"iso_3166_1":"BR","rating":"A12"}]}}""",
+        ) as kotlinx.serialization.json.JsonObject
+        assertEquals("12", TmdbCore.classificacaoBr(serie))
+        assertEquals("2h 11min", TmdbCore.duracaoTexto(131))
+        assertEquals("48min", TmdbCore.duracaoTexto(48))
+        assertEquals("2h", TmdbCore.duracaoTexto(120))
+        assertNull(TmdbCore.duracaoTexto(0))
+    }
 }

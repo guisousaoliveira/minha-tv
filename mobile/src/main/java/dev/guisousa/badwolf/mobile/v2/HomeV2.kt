@@ -144,7 +144,7 @@ fun HomeV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
 }
 
 @Composable
-private fun alturaHero() = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
+internal fun alturaHero() = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Topo de vidro (logo, busca, conta), transparente sobre o banner e fosco depois de rolar
@@ -322,7 +322,7 @@ fun BotaoRedondo(icone: List<String>, descricao: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Ponto() = Text("·", color = W4.TextMuted, fontSize = 13.sp)
+internal fun Ponto() = Text("·", color = W4.TextMuted, fontSize = 13.sp)
 
 @Composable
 private fun Pontos(total: Int, atual: Int, onClick: (Int) -> Unit) {
@@ -374,7 +374,7 @@ fun BotaoVidro(texto: String, icone: List<String>?, modifier: Modifier = Modifie
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun TituloSecao(texto: String, topo: androidx.compose.ui.unit.Dp = 32.dp) {
+internal fun TituloSecao(texto: String, topo: androidx.compose.ui.unit.Dp = 32.dp) {
     Text(
         // .section-title do site no celular: 18px, semibold, tracking-tight
         texto, color = W4.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp,
