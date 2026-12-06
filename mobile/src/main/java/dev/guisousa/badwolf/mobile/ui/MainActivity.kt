@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -62,13 +63,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
+import dev.guisousa.badwolf.mobile.v2.AbaBarra
 import dev.guisousa.badwolf.mobile.v2.AuthV2
 import dev.guisousa.badwolf.mobile.v2.BuscaV2
 import dev.guisousa.badwolf.mobile.v2.CatalogoV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesFilmeV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesSerieV2
 import dev.guisousa.badwolf.mobile.v2.HomeV2
+import dev.guisousa.badwolf.mobile.v2.ListaV2
 import dev.guisousa.badwolf.mobile.v2.Lucide
+import dev.guisousa.badwolf.mobile.v2.LucideIcon
+import dev.guisousa.badwolf.mobile.v2.W4
 import dev.guisousa.badwolf.mobile.v2.W4BottomBar
 import dev.guisousa.badwolf.mobile.v2.W4Theme
 import dev.guisousa.badwolf.mobile.data.Entry
@@ -83,6 +88,7 @@ sealed interface Dest {
     data class Series(val s: Show) : Dest
     data object Search : Dest
     data object Auth : Dest
+    data object Settings : Dest
 }
 
 /** Navegação simples: abas embaixo e uma pilha de telas por cima. */
@@ -92,6 +98,7 @@ class Nav {
     fun openShow(s: Show) { stack += Dest.Series(s) }
     fun openSearch() { if (stack.lastOrNull() != Dest.Search) stack += Dest.Search }
     fun openAuth() { if (stack.lastOrNull() != Dest.Auth) stack += Dest.Auth }
+    fun openSettings() { if (stack.lastOrNull() != Dest.Settings) stack += Dest.Settings }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** Abre o que veio de uma fileira (filme ou série). */
     fun open(item: Any) { when (item) { is Entry -> openMovie(item); is Show -> openShow(item) } }
@@ -103,6 +110,15 @@ private enum class Tab(val label: String) {
     SHOWS("Séries"),
     LIVE("Ao vivo"),
     SETTINGS("Ajustes"),
+}
+
+// no Beta a barra de baixo segue o BottomNav do W4LLE (Lista entra no lugar de Ajustes, que vai pro topo)
+private enum class AbaBeta(val rotulo: String, val icone: List<String>, val pontoVivo: Boolean = false) {
+    INICIO("Início", Lucide.House),
+    FILMES("Filmes", Lucide.Film),
+    SERIES("Séries", Lucide.Tv),
+    LISTA("Lista", Lucide.Bookmark),
+    AO_VIVO("Ao vivo", Lucide.Radio, pontoVivo = true),
 }
 
 class MainActivity : ComponentActivity() {
@@ -157,19 +173,32 @@ private fun App() {
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                 ) {
-                    saver.SaveableStateProvider(Tab.entries[tab].name) {
-                        when (Tab.entries[tab]) {
-                            Tab.HOME -> if (BuildConfig.BETA) HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else HomeScreen(nav)
-                            Tab.MOVIES -> if (BuildConfig.BETA) CatalogoV2(nav, serie = false, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else MoviesScreen(nav)
-                            Tab.SHOWS -> if (BuildConfig.BETA) CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else ShowsScreen(nav)
-                            Tab.LIVE -> LiveScreen(nav)
-                            Tab.SETTINGS -> SettingsScreen(update, nav)
+                    if (BuildConfig.BETA) {
+                        val abaAtual = AbaBeta.entries[tab.coerceIn(0, AbaBeta.entries.lastIndex)]
+                        saver.SaveableStateProvider("beta_" + abaAtual.name) {
+                            when (abaAtual) {
+                                AbaBeta.INICIO -> HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                                AbaBeta.FILMES -> CatalogoV2(nav, serie = false, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                                AbaBeta.SERIES -> CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                                AbaBeta.LISTA -> ListaV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                                AbaBeta.AO_VIVO -> LiveScreen(nav)
+                            }
+                        }
+                    } else {
+                        saver.SaveableStateProvider(Tab.entries[tab].name) {
+                            when (Tab.entries[tab]) {
+                                Tab.HOME -> HomeScreen(nav)
+                                Tab.MOVIES -> MoviesScreen(nav)
+                                Tab.SHOWS -> ShowsScreen(nav)
+                                Tab.LIVE -> LiveScreen(nav)
+                                Tab.SETTINGS -> SettingsScreen(update, nav)
+                            }
                         }
                     }
                 }
                 if (BuildConfig.BETA) {
                     W4BottomBar(
-                        abas = Tab.entries.map { it.label to iconeDaAba(it) },
+                        abas = AbaBeta.entries.map { AbaBarra(it.rotulo, it.icone, it.pontoVivo) },
                         selecionada = tab,
                         temSobreposicao = nav.stack.isNotEmpty(),
                         onSelect = { i -> nav.stack.clear(); tab = i },
@@ -204,6 +233,21 @@ private fun App() {
                             is Dest.Series -> if (BuildConfig.BETA) DetalhesSerieV2(d.s, nav) else SeriesDetailScreen(d.s, nav)
                             Dest.Search -> if (BuildConfig.BETA) BuscaV2(nav) else SearchScreen(nav)
                             Dest.Auth -> if (BuildConfig.BETA) AuthV2(isOnboarding = false, onDone = { nav.back() }) else AuthScreen(isOnboarding = false, onDone = { nav.back() })
+                            Dest.Settings -> Box(Modifier.fillMaxSize().background(W4.Bg)) {
+                                Column(Modifier.fillMaxSize()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 16.dp, top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            Modifier.size(40.dp).clip(CircleShape).background(W4.Glass)
+                                                .border(1.dp, W4.BorderStrong, CircleShape).clickable { nav.back() },
+                                            contentAlignment = Alignment.Center,
+                                        ) { LucideIcon(Lucide.ArrowLeft, W4.Text, size = 20.dp, descricao = "Voltar") }
+                                    }
+                                    Box(Modifier.weight(1f)) { SettingsScreen(update, nav) }
+                                }
+                            }
                         }
                     }
                 }
@@ -211,14 +255,6 @@ private fun App() {
         }
     }
     UpdateDialog(update)
-}
-
-private fun iconeDaAba(t: Tab): List<String> = when (t) {
-    Tab.HOME -> Lucide.House
-    Tab.MOVIES -> Lucide.Film
-    Tab.SHOWS -> Lucide.Tv
-    Tab.LIVE -> Lucide.Radio
-    Tab.SETTINGS -> Lucide.Settings
 }
 
 /** Barra inferior compacta em vidro obsidiana espelhando o BottomNav do W4LLE TV mobile. */
