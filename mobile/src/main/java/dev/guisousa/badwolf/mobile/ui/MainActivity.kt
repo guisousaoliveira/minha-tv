@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
 import dev.guisousa.badwolf.mobile.v2.AbaBarra
+import dev.guisousa.badwolf.mobile.v2.AoVivoV2
 import dev.guisousa.badwolf.mobile.v2.AuthV2
 import dev.guisousa.badwolf.mobile.v2.BuscaV2
 import dev.guisousa.badwolf.mobile.v2.CatalogoV2
@@ -181,7 +182,7 @@ private fun App() {
                                 AbaBeta.FILMES -> CatalogoV2(nav, serie = false, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                                 AbaBeta.SERIES -> CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                                 AbaBeta.LISTA -> ListaV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
-                                AbaBeta.AO_VIVO -> LiveScreen(nav)
+                                AbaBeta.AO_VIVO -> AoVivoV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                             }
                         }
                     } else {

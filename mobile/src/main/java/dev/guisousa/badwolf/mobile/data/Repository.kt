@@ -529,6 +529,21 @@ object Repository {
         hits.mapNotNull { it.item as? Entry }.take(300) to hits.mapNotNull { it.item as? Show }.take(150)
     }
 
+    /** Busca rápida só entre canais ao vivo (para o campo de filtro dentro da tela Ao vivo do Beta). */
+    suspend fun searchLive(q: String): List<Entry> = withContext(Dispatchers.Default) {
+        val d = dados ?: return@withContext emptyList()
+        val k = Normalize.search(q.trim())
+        if (k.isEmpty()) return@withContext emptyList()
+        val comeca = ArrayList<Entry>()
+        val contem = ArrayList<Entry>()
+        for (c in d.canais) {
+            val n = Normalize.search(c.n)
+            if (n.startsWith(k) || n.contains(" $k")) comeca += canalEntry(d, c)
+            else if (k in n) contem += canalEntry(d, c)
+        }
+        (comeca + contem).take(150)
+    }
+
     fun recentSearches(): List<String> = LocalStore.recentSearches()
     fun addRecentSearch(q: String) = LocalStore.addRecentSearch(q)
     fun removeRecentSearch(q: String) = LocalStore.removeRecentSearch(q)
