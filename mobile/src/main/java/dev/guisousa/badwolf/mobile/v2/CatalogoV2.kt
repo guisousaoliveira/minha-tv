@@ -280,8 +280,12 @@ private fun Capa(titulo: String, serie: Boolean, d: Pair<TmdbCore.Item, Int>?, a
     )
     Box(Modifier.fillMaxWidth().height(altura)) {
         d?.first?.let { item ->
-            AsyncImage(
-                img(item.poster, "w780"), null,
+            // mesmo cuidado do banner do Início: pôster sem o título escrito, para não repetir o nome sob a logo
+            val imagem by produceState<String?>(null, item.id) {
+                value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.posterSemTexto(item.tipo, item.id) }.getOrNull() } ?: item.poster
+            }
+            if (imagem != null) AsyncImage(
+                img(imagem, "w780"), null,
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize()
                     .graphicsLayer { scaleX = ken; scaleY = ken; compositingStrategy = CompositingStrategy.Offscreen }

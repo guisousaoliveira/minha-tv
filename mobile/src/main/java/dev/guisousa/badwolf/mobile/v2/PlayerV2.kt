@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +132,10 @@ class PlayerV2Estado {
     var proximo by mutableStateOf<String?>(null)
     var painel by mutableStateOf<PainelV2?>(null)
     var aSeguir by mutableStateOf<ASeguirV2?>(null)
+    /** Carregando (abrindo, buffer ou reconectando). Um aviso só: vira o botão de play quando os controles estão na tela. */
+    var carregando by mutableStateOf(false)
+    var textoCarregando by mutableStateOf("Carregando…")
+    var fonteCarregando by mutableStateOf("")
 }
 
 class PlayerV2Acoes(
@@ -165,6 +170,29 @@ fun PlayerV2(estado: PlayerV2Estado, acoes: PlayerV2Acoes) {
         AnimatedVisibility(estado.visivel, enter = fadeIn(tempoRapido), exit = fadeOut(tempoRapido)) {
             Controles(estado, acoes)
         }
+        // sem os controles, o carregando fica sozinho no mesmo lugar e tamanho do botão de play:
+        // quando os controles aparecem, a bolinha continua girando dentro do botão (antes um sumia e o outro aparecia)
+        AnimatedVisibility(
+            estado.carregando && !estado.visivel && estado.painel == null,
+            enter = fadeIn(tempoRapido), exit = fadeOut(tempoRapido),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).border(1.dp, W4.BorderStrong, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Girando(W4.Text) }
+                Column(
+                    Modifier.padding(top = 64.dp + 16.dp + 64.dp).padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(estado.textoCarregando, color = W4.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    if (estado.fonteCarregando.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(estado.fonteCarregando, color = W4.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
         estado.aSeguir?.let { s ->
             Box(Modifier.fillMaxSize().padding(end = 24.dp, bottom = 24.dp), contentAlignment = Alignment.BottomEnd) {
                 CartaoASeguir(s, acoes)
@@ -189,6 +217,29 @@ fun PlayerV2(estado: PlayerV2Estado, acoes: PlayerV2Acoes) {
                 ultimo?.let { Painel(it) }
             }
         }
+    }
+}
+
+/**
+ * Bolinha de carregando. Gira pelo relógio dos quadros, e não por animação do Compose:
+ * com as animações do sistema desligadas, a animação padrão fica parada (igual ao ProgressBar antigo).
+ */
+@Composable
+internal fun Girando(cor: Color, tamanho: androidx.compose.ui.unit.Dp = 26.dp, traco: androidx.compose.ui.unit.Dp = 2.5.dp) {
+    var angulo by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val inicio = androidx.compose.runtime.withFrameNanos { it }
+        while (true) androidx.compose.runtime.withFrameNanos { agora -> angulo = ((agora - inicio) / 1_000_000L % 900L) * 360f / 900f }
+    }
+    androidx.compose.foundation.Canvas(Modifier.size(tamanho)) {
+        val s = traco.toPx()
+        drawCircle(cor.copy(alpha = 0.2f), radius = (size.minDimension - s) / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(s))
+        drawArc(
+            cor, angulo, 100f, false,
+            topLeft = androidx.compose.ui.geometry.Offset(s / 2, s / 2),
+            size = androidx.compose.ui.geometry.Size(size.width - s, size.height - s),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(s, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
     }
 }
 
@@ -278,6 +329,10 @@ private fun Centro(estado: PlayerV2Estado, acoes: PlayerV2Acoes, modifier: Modif
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(36.dp)) {
         if (estado.aoVivo) {
             BotaoRedondo(Lucide.SkipBack, "Canal anterior", tamanho = 52.dp, tamanhoIcone = 22.dp, onClick = acoes.anterior)
+            // canal carregando com os controles abertos: a bolinha fica entre os dois botões
+            if (estado.carregando) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(W4.Action), contentAlignment = Alignment.Center) { Girando(W4.OnAction) }
+            }
             BotaoRedondo(Lucide.SkipForward, "Próximo canal", tamanho = 52.dp, tamanhoIcone = 22.dp, onClick = acoes.proximo)
         } else {
             BotaoPular(Lucide.RotateCcw, "Voltar 10 segundos") { acoes.pular(-10_000) }
@@ -286,7 +341,8 @@ private fun Centro(estado: PlayerV2Estado, acoes: PlayerV2Acoes, modifier: Modif
                 Modifier.size(64.dp).clip(CircleShape).background(W4.Action).clickable(onClick = acoes.playPause),
                 contentAlignment = Alignment.Center,
             ) {
-                LucideIcon(
+                if (estado.carregando) Girando(W4.OnAction)
+                else LucideIcon(
                     if (estado.tocando) Lucide.Pause else Lucide.Play, W4.OnAction, size = 26.dp, preenchido = true,
                     modifier = Modifier.padding(start = if (estado.tocando) 0.dp else 3.dp),
                     descricao = if (estado.tocando) "Pausar" else "Continuar",

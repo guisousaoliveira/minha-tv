@@ -87,6 +87,7 @@ fun W4Theme(content: @Composable () -> Unit) {
 /** Ícones Lucide (os mesmos do site, lucide-static 0.564.0, licença ISC), desenhados com traço. */
 object Lucide {
     val ArrowLeft = listOf("m12 19-7-7 7-7", "M19 12H5")
+    val ArrowUpRight = listOf("M7 7h10v10", "M7 17 17 7")
     val Bookmark = listOf("M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z")
     val Check = listOf("M20 6 9 17l-5-5")
     val CircleCheck = listOf("M21.801 10A10 10 0 1 1 17 3.335", "m9 11 3 3L22 4")
