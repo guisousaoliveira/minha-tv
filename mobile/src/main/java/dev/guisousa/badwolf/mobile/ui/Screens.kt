@@ -970,6 +970,10 @@ fun SettingsScreen(update: UpdateState, nav: Nav) {
                     value = if (conferindo) "Conferindo…" else "Atualizado",
                 ) {
                     if (conferindo) return@SettingsRow
+                    if (dev.guisousa.badwolf.mobile.BuildConfig.BETA) {
+                        Toast.makeText(context, "Este é o app Beta: as versões novas dele saem como pré-lançamento no GitHub.", Toast.LENGTH_LONG).show()
+                        return@SettingsRow
+                    }
                     conferindo = true
                     scope.launch {
                         val r = Updater.check()

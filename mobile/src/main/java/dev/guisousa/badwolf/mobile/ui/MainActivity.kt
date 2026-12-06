@@ -137,7 +137,8 @@ private fun App() {
     }
 
     // ao abrir: confere se saiu versão nova (Ajustes > Atualização automática)
-    LaunchedEffect(Unit) { if (Repository.autoUpdate) update.release = Updater.check() }
+    // (o Beta não oferece o app oficial: ele é outro app, atualizado pelos pré-lançamentos do Beta)
+    LaunchedEffect(Unit) { if (Repository.autoUpdate && !BuildConfig.BETA) update.release = Updater.check() }
 
     Box(Modifier.fillMaxSize().background(Palette.Background)) {
         if (showWelcome) {

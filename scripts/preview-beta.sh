@@ -30,6 +30,8 @@ swipe_up() { adb shell input swipe 540 1700 540 ${1:-700} 400; }
 adb install -r Mobile-BadWolfBeta.apk
 adb shell am start -n dev.guisousa.badwolf.mobile.beta/dev.guisousa.badwolf.mobile.ui.MainActivity
 shot abertura 12
+tap_text "Depois"   # se aparecer algum aviso por cima
+sleep 1
 tap_text "Continuar sem conta"
 shot inicio 25
 shot inicio-banner-2 9
