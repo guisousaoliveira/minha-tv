@@ -529,8 +529,25 @@ object Repository {
         hits.mapNotNull { it.item as? Entry }.take(300) to hits.mapNotNull { it.item as? Show }.take(150)
     }
 
+    /** Busca rápida só entre canais ao vivo (para o campo de filtro dentro da tela Ao vivo do Beta). */
+    suspend fun searchLive(q: String): List<Entry> = withContext(Dispatchers.Default) {
+        val d = dados ?: return@withContext emptyList()
+        val k = Normalize.search(q.trim())
+        if (k.isEmpty()) return@withContext emptyList()
+        val comeca = ArrayList<Entry>()
+        val contem = ArrayList<Entry>()
+        for (c in d.canais) {
+            val n = Normalize.search(c.n)
+            if (n.startsWith(k) || n.contains(" $k")) comeca += canalEntry(d, c)
+            else if (k in n) contem += canalEntry(d, c)
+        }
+        (comeca + contem).take(150)
+    }
+
     fun recentSearches(): List<String> = LocalStore.recentSearches()
     fun addRecentSearch(q: String) = LocalStore.addRecentSearch(q)
+    fun removeRecentSearch(q: String) = LocalStore.removeRecentSearch(q)
+    fun clearRecentSearches() = LocalStore.clearRecentSearches()
 
     // ---------- Minha lista ----------
 
@@ -564,6 +581,33 @@ object Repository {
         }.sortedBy { if (it is Entry) it.type.ordinal else ContentType.SERIES.ordinal }
     }
 
+    /** Filmes e séries já marcados como vistos (usado na aba "Já Assistidos" da Minha lista do Beta). */
+    suspend fun watchedItems(): List<Any> = withContext(Dispatchers.Default) {
+        val d = dados ?: return@withContext emptyList()
+        val w = watched.value
+        if (w.isEmpty()) return@withContext emptyList()
+        val out = ArrayList<Any>()
+        val seriesVistas = HashSet<Long>()
+        // séries com algum episódio visto nos recentes ou favoritos
+        for (e in LocalStore.recentVod()) {
+            if (e.url.startsWith(E) && e.url.hashCode().toString() in w) {
+                val sid = idOf(e.url, E) ?: continue
+                if (seriesVistas.add(sid)) d.seriePorId[sid]?.let { (s, c) -> out += serieShow(d, s, c) }
+            }
+        }
+        for (url in favorites.value) {
+            if (url.startsWith(E) && url.hashCode().toString() in w) {
+                val sid = idOf(url, E) ?: continue
+                if (seriesVistas.add(sid)) d.seriePorId[sid]?.let { (s, c) -> out += serieShow(d, s, c) }
+            }
+        }
+        // filmes marcados como vistos no catálogo
+        for (f in d.todosFilmes) {
+            if ((F + f.id).hashCode().toString() in w) out += filmeEntry(d, f)
+        }
+        out
+    }
+
     @Volatile private var favCache: Pair<Set<String>, List<Entry>>? = null
 
     suspend fun favoriteEntries(): List<Entry> = withContext(Dispatchers.Default) {
@@ -594,6 +638,13 @@ object Repository {
     fun tmdbDe(item: Any): Long? = when (item) {
         is Entry -> if (item.url.startsWith(F)) idOf(item.url, F)?.let { filmeTmdb[it] } else null
         is Show -> item.key.toLongOrNull()?.let { serieTmdb[it] }
+        else -> null
+    }
+
+    /** Player do Beta: tipo e id no TMDB do que está tocando (episódio usa o id da série), para a logo e o nome do episódio. */
+    fun tmdbDoPlayer(e: Entry): Pair<String, Long>? = when {
+        e.url.startsWith(F) -> idOf(e.url, F)?.let { filmeTmdb[it] }?.let { "movie" to it }
+        e.url.startsWith(E) -> idOf(e.url, E)?.let { serieTmdb[it] }?.let { "tv" to it }
         else -> null
     }
 

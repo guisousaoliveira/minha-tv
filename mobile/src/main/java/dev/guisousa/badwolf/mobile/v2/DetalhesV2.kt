@@ -153,7 +153,8 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                         TmdbCore.duracaoTexto(d?.duracao),
                         (d?.generos ?: destaque?.generos ?: ficha?.g).orEmpty().take(2).joinToString(", ").ifBlank { null },
                         "4K".takeIf { destaque?.k4 == true },
-                        Repository.versionName(versoes.single()).takeIf { versoes.size == 1 },
+                        // singleOrNull: com mais de uma versão (dublado + legendado) o single() derrubava o app
+                        versoes.singleOrNull()?.let { Repository.versionName(it) },
                     ),
                     nota = d?.nota ?: 0.0,
                     votos = d?.votos ?: 0,
@@ -414,7 +415,7 @@ private fun Hero(
 
 /** Classificação indicativa com as cores oficiais do ClassInd (exceção do site: é sinalização, não cor nossa). */
 @Composable
-private fun SeloClassificacao(c: String) {
+internal fun SeloClassificacao(c: String) {
     val (fundo, texto) = when (c) {
         "L" -> Color(0xFF0C9447) to Color.White
         "10" -> Color(0xFF0F7DC2) to Color.White
@@ -433,7 +434,7 @@ private fun SeloClassificacao(c: String) {
 
 /** Pílula neutra da nota do TMDB (sem amarelo: cor só com função). */
 @Composable
-private fun PilulaNota(nota: Double, votos: Int) {
+internal fun PilulaNota(nota: Double, votos: Int) {
     Row(
         Modifier.height(28.dp).clip(W4.Pill).background(Color.White.copy(alpha = 0.1f)).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

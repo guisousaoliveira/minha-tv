@@ -115,4 +115,21 @@ class CoreTests {
         assertEquals("2h", TmdbCore.duracaoTexto(120))
         assertNull(TmdbCore.duracaoTexto(0))
     }
+
+    @Test
+    fun tmdbBuscaMultiPriorizaObrasDaPessoa() {
+        val arr = kotlinx.serialization.json.Json.parseToJsonElement(
+            """[
+                {"id":10,"media_type":"person","name":"Robert Downey Jr.","profile_path":"/rdj.jpg",
+                 "known_for":[{"id":1726,"media_type":"movie","title":"Homem de Ferro","poster_path":"/im.jpg","vote_average":7.7,"release_date":"2008-04-30"}]},
+                {"id":1726,"media_type":"movie","title":"Homem de Ferro","poster_path":"/im.jpg","vote_average":7.7,"release_date":"2008-04-30"},
+                {"id":200,"media_type":"tv","name":"Outra Série","poster_path":"/tv.jpg","vote_average":8.1,"first_air_date":"2022-01-01"}
+            ]""",
+        ) as kotlinx.serialization.json.JsonArray
+        val b = TmdbCore("").parseBusca(arr)
+        assertEquals(2, b.itens.size)
+        assertEquals(1726L, b.itens.first().id)
+        assertEquals(1, b.pessoas.size)
+        assertEquals("Homem de Ferro", b.pessoas.first().papel)
+    }
 }

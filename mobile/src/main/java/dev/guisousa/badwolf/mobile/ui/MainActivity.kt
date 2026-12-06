@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -62,10 +63,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
+import dev.guisousa.badwolf.mobile.v2.AbaBarra
+import dev.guisousa.badwolf.mobile.v2.AjustesV2
+import dev.guisousa.badwolf.mobile.v2.AoVivoV2
 import dev.guisousa.badwolf.mobile.v2.AuthV2
+import dev.guisousa.badwolf.mobile.v2.BuscaV2
+import dev.guisousa.badwolf.mobile.v2.CatalogoV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesFilmeV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesSerieV2
 import dev.guisousa.badwolf.mobile.v2.HomeV2
+import dev.guisousa.badwolf.mobile.v2.ListaV2
 import dev.guisousa.badwolf.mobile.v2.Lucide
 import dev.guisousa.badwolf.mobile.v2.W4BottomBar
 import dev.guisousa.badwolf.mobile.v2.W4Theme
@@ -81,6 +88,7 @@ sealed interface Dest {
     data class Series(val s: Show) : Dest
     data object Search : Dest
     data object Auth : Dest
+    data object Settings : Dest
 }
 
 /** Navegação simples: abas embaixo e uma pilha de telas por cima. */
@@ -90,6 +98,7 @@ class Nav {
     fun openShow(s: Show) { stack += Dest.Series(s) }
     fun openSearch() { if (stack.lastOrNull() != Dest.Search) stack += Dest.Search }
     fun openAuth() { if (stack.lastOrNull() != Dest.Auth) stack += Dest.Auth }
+    fun openSettings() { if (stack.lastOrNull() != Dest.Settings) stack += Dest.Settings }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** Abre o que veio de uma fileira (filme ou série). */
     fun open(item: Any) { when (item) { is Entry -> openMovie(item); is Show -> openShow(item) } }
@@ -103,6 +112,15 @@ private enum class Tab(val label: String) {
     SETTINGS("Ajustes"),
 }
 
+// no Beta a barra de baixo segue o BottomNav do W4LLE (Lista entra no lugar de Ajustes, que vai pro topo)
+private enum class AbaBeta(val rotulo: String, val icone: List<String>, val pontoVivo: Boolean = false) {
+    INICIO("Início", Lucide.House),
+    FILMES("Filmes", Lucide.Film),
+    SERIES("Séries", Lucide.Tv),
+    LISTA("Lista", Lucide.Bookmark),
+    AO_VIVO("Ao vivo", Lucide.Radio, pontoVivo = true),
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val obsidian = android.graphics.Color.parseColor("#06070A")
@@ -111,8 +129,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(obsidian),
         )
         super.onCreate(savedInstanceState)
-        // App Beta: telas no visual do W4LLE (uma aba de cada vez); o app oficial continua igual
-        setContent { if (BuildConfig.BETA) W4Theme { App() } else BadWolfTheme { App() } }
+        // Visual W4LLE ativo no app principal e no Beta
+        setContent { W4Theme { App() } }
     }
 
     override fun onResume() {
@@ -145,8 +163,7 @@ private fun App() {
 
     Box(Modifier.fillMaxSize().background(Palette.Background)) {
         if (showWelcome) {
-            if (BuildConfig.BETA) AuthV2(isOnboarding = true, onDone = { showWelcome = false })
-            else AuthScreen(isOnboarding = true, onDone = { showWelcome = false })
+            AuthV2(isOnboarding = true, onDone = { showWelcome = false })
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(
@@ -155,30 +172,22 @@ private fun App() {
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                 ) {
-                    saver.SaveableStateProvider(Tab.entries[tab].name) {
-                        when (Tab.entries[tab]) {
-                            Tab.HOME -> if (BuildConfig.BETA) HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else HomeScreen(nav)
-                            Tab.MOVIES -> MoviesScreen(nav)
-                            Tab.SHOWS -> ShowsScreen(nav)
-                            Tab.LIVE -> LiveScreen(nav)
-                            Tab.SETTINGS -> SettingsScreen(update, nav)
+                    val abaAtual = AbaBeta.entries[tab.coerceIn(0, AbaBeta.entries.lastIndex)]
+                    saver.SaveableStateProvider("v2_" + abaAtual.name) {
+                        when (abaAtual) {
+                            AbaBeta.INICIO -> HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.FILMES -> CatalogoV2(nav, serie = false, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.SERIES -> CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.LISTA -> ListaV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.AO_VIVO -> AoVivoV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                         }
                     }
                 }
-                if (BuildConfig.BETA) {
-                    W4BottomBar(
-                        abas = Tab.entries.map { it.label to iconeDaAba(it) },
-                        selecionada = tab,
-                        temSobreposicao = nav.stack.isNotEmpty(),
-                        onSelect = { i -> nav.stack.clear(); tab = i },
-                    )
-                } else ObsidianBottomBar(
-                    selectedTab = tab,
-                    hasOverlay = nav.stack.isNotEmpty(),
-                    onSelect = { i ->
-                        nav.stack.clear()
-                        tab = i
-                    },
+                W4BottomBar(
+                    abas = AbaBeta.entries.map { AbaBarra(it.rotulo, it.icone, it.pontoVivo) },
+                    selecionada = tab,
+                    temSobreposicao = nav.stack.isNotEmpty(),
+                    onSelect = { i -> nav.stack.clear(); tab = i },
                 )
             }
 
@@ -198,10 +207,11 @@ private fun App() {
                 ) {
                     saver.SaveableStateProvider(d.toString()) {
                         when (d) {
-                            is Dest.Movie -> if (BuildConfig.BETA) DetalhesFilmeV2(d.e, nav) else MovieDetailScreen(d.e, nav)
-                            is Dest.Series -> if (BuildConfig.BETA) DetalhesSerieV2(d.s, nav) else SeriesDetailScreen(d.s, nav)
-                            Dest.Search -> SearchScreen(nav)
-                            Dest.Auth -> if (BuildConfig.BETA) AuthV2(isOnboarding = false, onDone = { nav.back() }) else AuthScreen(isOnboarding = false, onDone = { nav.back() })
+                            is Dest.Movie -> DetalhesFilmeV2(d.e, nav)
+                            is Dest.Series -> DetalhesSerieV2(d.s, nav)
+                            Dest.Search -> BuscaV2(nav)
+                            Dest.Auth -> AuthV2(isOnboarding = false, onDone = { nav.back() })
+                            Dest.Settings -> AjustesV2(update, nav)
                         }
                     }
                 }
@@ -209,14 +219,6 @@ private fun App() {
         }
     }
     UpdateDialog(update)
-}
-
-private fun iconeDaAba(t: Tab): List<String> = when (t) {
-    Tab.HOME -> Lucide.House
-    Tab.MOVIES -> Lucide.Film
-    Tab.SHOWS -> Lucide.Tv
-    Tab.LIVE -> Lucide.Radio
-    Tab.SETTINGS -> Lucide.Settings
 }
 
 /** Barra inferior compacta em vidro obsidiana espelhando o BottomNav do W4LLE TV mobile. */

@@ -41,13 +41,29 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.TrackSelectionDialogBuilder
+import dev.guisousa.badwolf.mobile.BuildConfig
+import dev.guisousa.badwolf.mobile.R
 import dev.guisousa.badwolf.mobile.data.ContentType
 import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.Repository
 import dev.guisousa.badwolf.mobile.data.SourceHealth
+import dev.guisousa.badwolf.mobile.v2.ASeguirV2
+import dev.guisousa.badwolf.mobile.v2.EpisodioV2
+import dev.guisousa.badwolf.mobile.v2.EpisodiosV2
+import dev.guisousa.badwolf.mobile.v2.PainelV2
+import dev.guisousa.badwolf.mobile.v2.PlayerV2
+import dev.guisousa.badwolf.mobile.v2.PlayerV2Acoes
+import dev.guisousa.badwolf.mobile.v2.PlayerV2Estado
+import dev.guisousa.badwolf.mobile.v2.W4Theme
+import dev.guisousa.badwolf.mobile.v2.duracaoPlayer
+import dev.guisousa.minhatv.core.TmdbCore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -106,6 +122,16 @@ class PlayerActivity : ComponentActivity() {
     private var btnVersion: TextView? = null
     private var btnFav: TextView? = null
     private var firstButton: View? = null
+    /** Beta: estado da tela nova do player (null no app oficial, que segue com as Views de sempre). */
+    private var v2: PlayerV2Estado? = null
+    private var tmdbJob: Job? = null
+    /** Beta: episódios do TMDB da temporada que está tocando (nome e imagem do "A seguir"). */
+    /** Beta: episódios do TMDB de cada temporada já buscada, da série [tmdbSerie]. */
+    private var tmdbSerie: Long? = null
+    private val tmdbTemporadas = mutableMapOf<Int, Map<Int, TmdbCore.Episodio>>()
+    private fun tmdbEp(e: Entry): TmdbCore.Episodio? = e.episode?.let { n -> e.season?.let { tmdbTemporadas[it] }?.get(n) }
+    /** Lista nova de episódios montada pelo episodesPanel(), entregue ao painel quando ele abre. */
+    private var episodiosPendente: EpisodiosV2? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideInfo = Runnable { infoPanel.visibility = View.GONE }
@@ -537,6 +563,7 @@ class PlayerActivity : ComponentActivity() {
             setMargins(dp(24), dp(80), dp(24), 0)
         })
         buildNextCard(root)
+        montarV2(root)
         setContentView(root)
     }
 
@@ -611,7 +638,9 @@ class PlayerActivity : ComponentActivity() {
             loadingBox.visibility = View.VISIBLE
         }
         setupControls()
-        if (isLive) showInfo() else { infoPanel.visibility = View.GONE; showControls() }
+        // Beta: o canal também abre os controles novos (que já mostram o que está passando)
+        if (isLive && v2 == null) showInfo() else { infoPanel.visibility = View.GONE; showControls() }
+        carregarTmdbV2(e)
         if (!e.url.startsWith("v2:")) return
         val wanted = index
         sourcesJob = lifecycleScope.launch {
@@ -1141,6 +1170,22 @@ class PlayerActivity : ComponentActivity() {
         val cur = if (isLive) Repository.epg.value.current(e, System.currentTimeMillis()) else null
         controls.epgLine.text = cur?.let { "Agora · ${it.title}  (${timeFmt.format(Date(it.start))} – ${timeFmt.format(Date(it.stop))})" } ?: ""
         controls.epgLine.visibility = if (cur != null) View.VISIBLE else View.GONE
+        v2?.let { s ->
+            s.aoVivo = isLive
+            s.tocando = exo?.playWhenReady != false
+            s.titulo = if (e.type == ContentType.SERIES) e.seriesName ?: e.name else e.name
+            s.grupo = if (isLive) "${index + 1} · ${e.group}" else e.group
+            s.episodio = if (e.season != null && e.episode != null) "T${e.season} · E${e.episode}" else null
+            s.agora = cur?.let { "Agora · ${it.title}  (${timeFmt.format(Date(it.start))} – ${timeFmt.format(Date(it.stop))})" }
+            s.fonte = (if (sources.size > 1) "Fonte ${sourceIndex + 1}/${sources.size}" else "Fonte") + " · " + formatName()
+            val versoes = sources.map { Repository.versionOrDub(it) }.toSet()
+            s.versao = if (!isLive && versoes.size > 1) Repository.versionName(Repository.versionOrDub(playing ?: e)) else null
+            s.naLista = e.url in Repository.favorites.value
+            s.temEpisodios = e.type == ContentType.SERIES && items.size > 1
+            s.proximo = nextEpisodeIndex()?.let { if (items[it].season != e.season) "Próxima temporada" else "Próximo episódio" }
+            val antes = items.getOrNull(index - 1)
+            s.temAnterior = !isLive && e.type == ContentType.SERIES && antes?.type == ContentType.SERIES && (e.seriesName == null || antes.seriesName == e.seriesName)
+        }
     }
 
     private fun updateTime() {
@@ -1150,6 +1195,7 @@ class PlayerActivity : ComponentActivity() {
         controls.position.text = fmtTime(pos)
         controls.duration.text = if (dur > 0) fmtTime(dur) else "--:--"
         controls.setProgress(if (dur > 0) (pos * 1000 / dur).toInt() else 0)
+        v2?.let { it.posicao = pos; it.duracao = dur.coerceAtLeast(0) }
     }
 
     private fun fmtTime(ms: Long): String {
@@ -1211,14 +1257,7 @@ class PlayerActivity : ComponentActivity() {
             hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        playerView.setOnClickListener {
-            autoEpisodes = 0
-            when {
-                controls.panelVisible -> controls.hidePanel()
-                controls.visible -> { handler.removeCallbacks(hideControlsTask); controls.hide() }
-                else -> showControls()
-            }
-        }
+        playerView.setOnClickListener { tocouNoVideo() }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
@@ -1228,6 +1267,16 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         })
+    }
+
+    /** Toque no vídeo: fecha o painel, ou mostra/esconde a barra (no Beta o toque chega pela tela nova). */
+    private fun tocouNoVideo() {
+        autoEpisodes = 0
+        when {
+            controls.panelVisible -> controls.hidePanel()
+            controls.visible -> { handler.removeCallbacks(hideControlsTask); controls.hide() }
+            else -> showControls()
+        }
     }
 
     /** Teclas de mídia (fone bluetooth, teclado) continuam funcionando. */
@@ -1285,6 +1334,7 @@ class PlayerActivity : ComponentActivity() {
             nextCountdown--
             if (nextCountdown <= 0) { playNext(auto = true); return }
             nextTimer.text = "Começa em $nextCountdown s"
+            v2?.let { s -> s.aSeguir = s.aSeguir?.copy(segundos = nextCountdown) }
             handler.postDelayed(this, 1000)
         }
     }
@@ -1312,9 +1362,16 @@ class PlayerActivity : ComponentActivity() {
         nextCard.visibility = View.VISIBLE
         handler.removeCallbacks(nextTick)
         handler.postDelayed(nextTick, 1000)
+        v2?.let { s ->
+            val tm = tmdbEp(n)
+            val rotulo = if (n.season != null && n.episode != null) "T${n.season}:E${n.episode}" else ""
+            s.aSeguir = ASeguirV2(rotulo, tm?.nome?.takeIf { it.isNotBlank() } ?: n.name, TmdbCore.img(tm?.imagem, "w300") ?: n.logo, nextCountdown)
+            controls.hide()
+        }
     }
 
     private fun hideNextCard() {
+        v2?.aSeguir = null
         if (!::nextCard.isInitialized) return
         handler.removeCallbacks(nextTick)
         nextCard.visibility = View.GONE
@@ -1351,6 +1408,12 @@ class PlayerActivity : ComponentActivity() {
 
     /** Episódios da série dentro do player. */
     private fun episodesPanel() {
+        // lista com abas de temporada e cartões com imagem; os nomes de todas as temporadas chegam do TMDB
+        if (v2 != null) {
+            val eps = EpisodiosV2(episodiosV2())
+            episodiosPendente = eps
+            carregarTemporadasV2(eps)
+        }
         val choices = items.mapIndexed { i, e ->
             val p = Repository.progress(e.url)
             val detail = when {
@@ -1358,10 +1421,149 @@ class PlayerActivity : ComponentActivity() {
                 p != null -> "Parou em ${(p * 100).toInt()}%"
                 else -> null
             }
-            PlayerControls.Choice(listOf(epLabel(e), e.name).filter { it.isNotBlank() }.joinToString("  "), detail, selected = i == index)
+            // nome de verdade do episódio (TMDB) no lugar de "Série · T1 E1", que só repetia o rótulo
+            val tm = tmdbEp(e)
+            val nome = tm?.nome?.takeIf { it.isNotBlank() } ?: e.name
+            val info = if (tm != null) listOfNotNull(duracaoPlayer(tm.duracao), detail).joinToString(" · ").ifBlank { null } else detail
+            PlayerControls.Choice(listOf(epLabel(e), nome).filter { it.isNotBlank() }.joinToString("  "), info, selected = i == index)
         }
         controls.showPanel(current.seriesName ?: "Episódios", choices) { i -> if (i != index) { autoEpisodes = 0; play(i) } }
+        episodiosPendente = null
     }
+
+    /** Beta: cada episódio da fila para a lista nova, com nome, sinopse, imagem e duração do TMDB quando já chegaram. */
+    private fun episodiosV2(): List<EpisodioV2> = items.mapIndexed { i, e ->
+        val tm = tmdbEp(e)
+        EpisodioV2(
+            indice = i,
+            temporada = e.season ?: -1,
+            numero = e.episode,
+            // sem TMDB, o nome da lista às vezes é só o da série: aí "Episódio 3" diz mais
+            nome = tm?.nome?.takeIf { it.isNotBlank() }
+                ?: e.name.takeIf { it.isNotBlank() && it != e.seriesName }
+                ?: e.episode?.let { "Episódio $it" } ?: e.name,
+            sinopse = tm?.sinopse?.takeIf { it.isNotBlank() },
+            imagem = TmdbCore.img(tm?.imagem, "w300"),
+            duracao = duracaoPlayer(tm?.duracao),
+            progresso = Repository.progress(e.url),
+            visto = Repository.isWatched(e.url),
+            atual = i == index,
+        )
+    }
+
+    /** Busca no TMDB as temporadas da fila que ainda não vieram (todas juntas) e atualiza a lista aberta. */
+    private fun carregarTemporadasV2(eps: EpisodiosV2) {
+        val alvo = Repository.tmdbDoPlayer(current)?.takeIf { it.first == "tv" } ?: return
+        if (tmdbSerie != alvo.second) { tmdbSerie = alvo.second; tmdbTemporadas.clear() }
+        val faltam = items.mapNotNull { it.season }.distinct().filter { it !in tmdbTemporadas }
+        if (faltam.isEmpty()) return
+        lifecycleScope.launch {
+            faltam.map { t ->
+                async(Dispatchers.IO) { t to runCatching { Repository.tmdb.temporada(alvo.second, t) }.getOrDefault(emptyList()) }
+            }.awaitAll().forEach { (t, l) -> if (l.isNotEmpty()) tmdbTemporadas[t] = l.associateBy { it.numero } }
+            if (tmdbSerie == alvo.second) eps.itens = episodiosV2()
+        }
+    }
+
+    // ---------------- Beta: tela nova do player ----------------
+
+    /**
+     * Põe a tela nova (Compose, visual do W4LLE) por cima do vídeo. As Views antigas que ainda decidem coisas
+     * (o cartão do próximo episódio usa a própria visibilidade como sinal) continuam lá, só que sem aparecer.
+     */
+    private fun montarV2(root: FrameLayout) {
+        val estado = PlayerV2Estado()
+        v2 = estado
+        controls.ponte = object : PlayerControls.Ponte {
+            // com os controles na tela, o aviso de carregando some (ficava atrás do botão de play); volta quando eles saem
+            override fun mostrar() { estado.visivel = true; loadingBox.alpha = 0f }
+            override fun esconder() { estado.visivel = false; loadingBox.alpha = 1f }
+            override fun abrirPainel(titulo: String, itens: List<PlayerControls.Choice>, fechavel: Boolean, escolher: (Int) -> Unit, fechar: () -> Unit) {
+                estado.painel = PainelV2(titulo, itens, fechavel, escolher, fechar, episodiosPendente.also { episodiosPendente = null })
+            }
+            override fun fecharPainel() { estado.painel = null }
+        }
+        val acoes = PlayerV2Acoes(
+            voltar = { saveResume(); finish() },
+            tocarNaTela = { tocouNoVideo() },
+            playPause = { togglePlay(); showControls() },
+            pular = { seekBy(it); showControls() },
+            buscar = { f -> controls.onSeek?.invoke(f) },
+            mexeu = { controls.onInteract?.invoke() },
+            fonte = { sourceDialog() },
+            versao = { versionPanel() },
+            legendas = { pickTrack(C.TRACK_TYPE_TEXT) },
+            audio = { pickTrack(C.TRACK_TYPE_AUDIO) },
+            tela = { resizePanel() },
+            velocidade = { speedDialog() },
+            episodios = { episodesPanel() },
+            canais = { channelsPanel() },
+            lista = {
+                val added = Repository.toggleFavorite(current.url)
+                notice(if (added) "Adicionado à Minha lista" else "Removido da Minha lista")
+                updateButtons()
+            },
+            anterior = { autoEpisodes = 0; play(index - 1) },
+            proximo = { if (isLive) play(index + 1) else playNext(auto = false) },
+            assistirAgora = { playNext(auto = false) },
+            cancelarProximo = { hideNextCard(); autoEpisodes = 0 },
+        )
+        nextCard.alpha = 0f
+        // "Carregando…" e avisos: vidro escuro com borda fina e a fonte Inter, como no site
+        val inter = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_medium)
+        val interForte = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold)
+        loadingBox.background = GradientDrawable().apply { setColor(0xB8111216.toInt()); setStroke(dp(1).coerceAtLeast(1), 0x29FFFFFF); cornerRadius = dp(16).toFloat() }
+        loadingText.typeface = interForte
+        loadingText.textSizeUi(17f)
+        loadingSource.typeface = inter
+        loadingSource.setTextColor(0xFFA1A1AA.toInt())
+        toast.typeface = inter
+        toast.textSizeUi(14f)
+        toast.background = GradientDrawable().apply { setColor(0xE6111216.toInt()); setStroke(dp(1).coerceAtLeast(1), 0x29FFFFFF); cornerRadius = dp(999).toFloat() }
+        toast.setPadding(dp(20), dp(10), dp(20), dp(10))
+        toast.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(dp(24), 0, dp(24), dp(130))
+        }
+        root.addView(androidx.compose.ui.platform.ComposeView(this).apply { setContent { W4Theme { PlayerV2(estado, acoes) } } }, match())
+        // o aviso fica por cima de tudo (até do painel)
+        toast.bringToFront()
+    }
+
+    /** Beta: logo, nota, classificação e nome do episódio vindos do TMDB (o vídeo não espera por isso). */
+    private fun carregarTmdbV2(e: Entry) {
+        val s = v2 ?: return
+        tmdbJob?.cancel()
+        s.logo = null; s.classificacao = null; s.nota = 0.0; s.votos = 0; s.meta = null
+        s.nomeEpisodio = if (e.type == ContentType.SERIES) e.name.takeIf { it != e.seriesName } else null
+        val alvo = Repository.tmdbDoPlayer(e) ?: return
+        tmdbJob = lifecycleScope.launch {
+            val d = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.detalhes(alvo.first, alvo.second) }.getOrNull() }
+            if (current.url != e.url) return@launch
+            if (d != null) {
+                s.logo = d.logo
+                s.classificacao = d.classificacao
+                s.nota = d.nota
+                s.votos = d.votos
+                // em série a duração do TMDB é a da série, não a do episódio: ela entra depois, vinda da temporada
+                s.meta = meta(d.ano, if (alvo.first == "tv") null else d.duracao, d.generos)
+            }
+            val t = e.season
+            if (alvo.first == "tv" && t != null) {
+                if (tmdbSerie != alvo.second) { tmdbSerie = alvo.second; tmdbTemporadas.clear() }
+                if (t !in tmdbTemporadas) {
+                    val eps = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.temporada(alvo.second, t) }.getOrDefault(emptyList()) }
+                    if (eps.isNotEmpty()) tmdbTemporadas[t] = eps.associateBy { it.numero }
+                }
+                if (current.url != e.url) return@launch
+                val ep = tmdbEp(e)
+                ep?.nome?.takeIf { it.isNotBlank() }?.let { s.nomeEpisodio = it }
+                if (d != null && ep?.duracao != null) s.meta = meta(d.ano, ep.duracao, d.generos)
+            }
+        }
+    }
+
+    private fun meta(ano: String?, minutos: Int?, generos: List<String>) =
+        listOfNotNull(ano, duracaoPlayer(minutos), generos.take(2).joinToString(", ").ifBlank { null }).joinToString(" · ").ifBlank { null }
 
     private fun saveResume() {
         val exo = player ?: return
