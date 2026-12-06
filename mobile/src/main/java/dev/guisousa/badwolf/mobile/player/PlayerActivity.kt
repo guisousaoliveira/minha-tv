@@ -48,6 +48,8 @@ import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.Repository
 import dev.guisousa.badwolf.mobile.data.SourceHealth
 import dev.guisousa.badwolf.mobile.v2.ASeguirV2
+import dev.guisousa.badwolf.mobile.v2.EpisodioV2
+import dev.guisousa.badwolf.mobile.v2.EpisodiosV2
 import dev.guisousa.badwolf.mobile.v2.PainelV2
 import dev.guisousa.badwolf.mobile.v2.PlayerV2
 import dev.guisousa.badwolf.mobile.v2.PlayerV2Acoes
@@ -58,6 +60,8 @@ import dev.guisousa.minhatv.core.TmdbCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -122,8 +126,12 @@ class PlayerActivity : ComponentActivity() {
     private var v2: PlayerV2Estado? = null
     private var tmdbJob: Job? = null
     /** Beta: episódios do TMDB da temporada que está tocando (nome e imagem do "A seguir"). */
-    private var episodiosTmdb: Map<Int, TmdbCore.Episodio> = emptyMap()
-    private var temporadaTmdb: Pair<Long, Int>? = null
+    /** Beta: episódios do TMDB de cada temporada já buscada, da série [tmdbSerie]. */
+    private var tmdbSerie: Long? = null
+    private val tmdbTemporadas = mutableMapOf<Int, Map<Int, TmdbCore.Episodio>>()
+    private fun tmdbEp(e: Entry): TmdbCore.Episodio? = e.episode?.let { n -> e.season?.let { tmdbTemporadas[it] }?.get(n) }
+    /** Lista nova de episódios montada pelo episodesPanel(), entregue ao painel quando ele abre. */
+    private var episodiosPendente: EpisodiosV2? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideInfo = Runnable { infoPanel.visibility = View.GONE }
@@ -1355,7 +1363,7 @@ class PlayerActivity : ComponentActivity() {
         handler.removeCallbacks(nextTick)
         handler.postDelayed(nextTick, 1000)
         v2?.let { s ->
-            val tm = if (n.season == temporadaTmdb?.second) n.episode?.let { episodiosTmdb[it] } else null
+            val tm = tmdbEp(n)
             val rotulo = if (n.season != null && n.episode != null) "T${n.season}:E${n.episode}" else ""
             s.aSeguir = ASeguirV2(rotulo, tm?.nome?.takeIf { it.isNotBlank() } ?: n.name, TmdbCore.img(tm?.imagem, "w300") ?: n.logo, nextCountdown)
             controls.hide()
@@ -1400,6 +1408,12 @@ class PlayerActivity : ComponentActivity() {
 
     /** Episódios da série dentro do player. */
     private fun episodesPanel() {
+        // no Beta, a lista ganha abas de temporada e cartões com imagem; os nomes de todas as temporadas chegam do TMDB
+        if (BuildConfig.BETA && v2 != null) {
+            val eps = EpisodiosV2(episodiosV2())
+            episodiosPendente = eps
+            carregarTemporadasV2(eps)
+        }
         val choices = items.mapIndexed { i, e ->
             val p = Repository.progress(e.url)
             val detail = when {
@@ -1408,12 +1422,47 @@ class PlayerActivity : ComponentActivity() {
                 else -> null
             }
             // no Beta, o nome de verdade do episódio (TMDB) no lugar de "Série · T1 E1", que só repetia o rótulo
-            val tm = if (BuildConfig.BETA && e.season == temporadaTmdb?.second) e.episode?.let { episodiosTmdb[it] } else null
+            val tm = if (BuildConfig.BETA) tmdbEp(e) else null
             val nome = tm?.nome?.takeIf { it.isNotBlank() } ?: e.name
             val info = if (tm != null) listOfNotNull(duracaoPlayer(tm.duracao), detail).joinToString(" · ").ifBlank { null } else detail
             PlayerControls.Choice(listOf(epLabel(e), nome).filter { it.isNotBlank() }.joinToString("  "), info, selected = i == index)
         }
         controls.showPanel(current.seriesName ?: "Episódios", choices) { i -> if (i != index) { autoEpisodes = 0; play(i) } }
+        episodiosPendente = null
+    }
+
+    /** Beta: cada episódio da fila para a lista nova, com nome, sinopse, imagem e duração do TMDB quando já chegaram. */
+    private fun episodiosV2(): List<EpisodioV2> = items.mapIndexed { i, e ->
+        val tm = tmdbEp(e)
+        EpisodioV2(
+            indice = i,
+            temporada = e.season ?: -1,
+            numero = e.episode,
+            // sem TMDB, o nome da lista às vezes é só o da série: aí "Episódio 3" diz mais
+            nome = tm?.nome?.takeIf { it.isNotBlank() }
+                ?: e.name.takeIf { it.isNotBlank() && it != e.seriesName }
+                ?: e.episode?.let { "Episódio $it" } ?: e.name,
+            sinopse = tm?.sinopse?.takeIf { it.isNotBlank() },
+            imagem = TmdbCore.img(tm?.imagem, "w300"),
+            duracao = duracaoPlayer(tm?.duracao),
+            progresso = Repository.progress(e.url),
+            visto = Repository.isWatched(e.url),
+            atual = i == index,
+        )
+    }
+
+    /** Busca no TMDB as temporadas da fila que ainda não vieram (todas juntas) e atualiza a lista aberta. */
+    private fun carregarTemporadasV2(eps: EpisodiosV2) {
+        val alvo = Repository.tmdbDoPlayer(current)?.takeIf { it.first == "tv" } ?: return
+        if (tmdbSerie != alvo.second) { tmdbSerie = alvo.second; tmdbTemporadas.clear() }
+        val faltam = items.mapNotNull { it.season }.distinct().filter { it !in tmdbTemporadas }
+        if (faltam.isEmpty()) return
+        lifecycleScope.launch {
+            faltam.map { t ->
+                async(Dispatchers.IO) { t to runCatching { Repository.tmdb.temporada(alvo.second, t) }.getOrDefault(emptyList()) }
+            }.awaitAll().forEach { (t, l) -> if (l.isNotEmpty()) tmdbTemporadas[t] = l.associateBy { it.numero } }
+            if (tmdbSerie == alvo.second) eps.itens = episodiosV2()
+        }
     }
 
     // ---------------- Beta: tela nova do player ----------------
@@ -1430,7 +1479,7 @@ class PlayerActivity : ComponentActivity() {
             override fun mostrar() { estado.visivel = true; loadingBox.alpha = 0f }
             override fun esconder() { estado.visivel = false; loadingBox.alpha = 1f }
             override fun abrirPainel(titulo: String, itens: List<PlayerControls.Choice>, fechavel: Boolean, escolher: (Int) -> Unit, fechar: () -> Unit) {
-                estado.painel = PainelV2(titulo, itens, fechavel, escolher, fechar)
+                estado.painel = PainelV2(titulo, itens, fechavel, escolher, fechar, episodiosPendente.also { episodiosPendente = null })
             }
             override fun fecharPainel() { estado.painel = null }
         }
@@ -1500,13 +1549,13 @@ class PlayerActivity : ComponentActivity() {
             }
             val t = e.season
             if (alvo.first == "tv" && t != null) {
-                if (temporadaTmdb != alvo.second to t) {
+                if (tmdbSerie != alvo.second) { tmdbSerie = alvo.second; tmdbTemporadas.clear() }
+                if (t !in tmdbTemporadas) {
                     val eps = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.temporada(alvo.second, t) }.getOrDefault(emptyList()) }
-                    episodiosTmdb = eps.associateBy { it.numero }
-                    temporadaTmdb = alvo.second to t
+                    if (eps.isNotEmpty()) tmdbTemporadas[t] = eps.associateBy { it.numero }
                 }
                 if (current.url != e.url) return@launch
-                val ep = e.episode?.let { episodiosTmdb[it] }
+                val ep = tmdbEp(e)
                 ep?.nome?.takeIf { it.isNotBlank() }?.let { s.nomeEpisodio = it }
                 if (d != null && ep?.duracao != null) s.meta = meta(d.ano, ep.duracao, d.generos)
             }

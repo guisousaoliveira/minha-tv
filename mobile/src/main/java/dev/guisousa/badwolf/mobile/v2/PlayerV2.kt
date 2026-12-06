@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -71,7 +75,29 @@ class PainelV2(
     val fechavel: Boolean,
     val escolher: (Int) -> Unit,
     val fechar: () -> Unit,
+    /** Só na lista de episódios: desenha abas de temporada e cartões no lugar das linhas simples. */
+    val episodios: EpisodiosV2? = null,
 )
+
+/** Um episódio da lista do player. [indice] = posição na fila do player (é o que [PainelV2.escolher] recebe). */
+data class EpisodioV2(
+    val indice: Int,
+    /** -1 = a lista não diz a temporada */
+    val temporada: Int,
+    val numero: Int?,
+    val nome: String,
+    val sinopse: String?,
+    val imagem: String?,
+    val duracao: String?,
+    val progresso: Float?,
+    val visto: Boolean,
+    val atual: Boolean,
+)
+
+/** Os episódios mudam depois de abertos: os nomes e imagens do TMDB chegam alguns instantes depois. */
+class EpisodiosV2(itens: List<EpisodioV2>) {
+    var itens by mutableStateOf(itens)
+}
 
 /** Cartão "A seguir" do fim do episódio, com a contagem regressiva. */
 data class ASeguirV2(val rotulo: String, val nome: String, val imagem: String?, val segundos: Int)
@@ -373,6 +399,7 @@ private fun PilulaVidro(texto: String, icone: List<String>, onClick: () -> Unit)
 
 @Composable
 private fun Painel(p: PainelV2) {
+    p.episodios?.let { PainelEpisodios(p, it); return }
     val selecionado = p.itens.indexOfFirst { it.selected }.coerceAtLeast(0)
     val lista = rememberLazyListState(initialFirstVisibleItemIndex = (selecionado - 2).coerceAtLeast(0))
     // 46% da tela, até 380dp (widthIn antes de fillMaxWidth deixava o painel com 46% de 380dp, estreito demais)
@@ -407,6 +434,123 @@ private fun Painel(p: PainelV2) {
                     }
                     if (c.selected) { Spacer(Modifier.width(8.dp)); LucideIcon(Lucide.Check, W4.Text, size = 16.dp) }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Episódios: abas de temporada em cima (começa na que está tocando) e um cartão por episódio, com imagem,
+ * número, duração, nome e sinopse, como a seção de episódios da tela de Detalhes.
+ */
+@Composable
+private fun PainelEpisodios(p: PainelV2, eps: EpisodiosV2) {
+    val itens = eps.itens
+    val temporadas = remember(itens) { itens.map { it.temporada }.distinct().sorted() }
+    var temporada by remember { mutableStateOf(itens.firstOrNull { it.atual }?.temporada ?: temporadas.firstOrNull() ?: -1) }
+    val daTemporada = remember(itens, temporada) { itens.filter { it.temporada == temporada } }
+    val lista = rememberLazyListState()
+    // ao abrir (e ao trocar de aba), o episódio que está tocando já aparece
+    LaunchedEffect(temporada) { lista.scrollToItem(daTemporada.indexOfFirst { it.atual }.coerceAtLeast(0)) }
+    val largura = minOf(460f, LocalConfiguration.current.screenWidthDp * 0.55f).dp
+    // fundo quase fechado: com sinopse e imagens, o vídeo aparecendo por trás atrapalhava a leitura
+    Column(
+        Modifier.fillMaxHeight().width(largura).background(W4.Surface.copy(alpha = 0.96f))
+            .border(1.dp, W4.Border).clickable(remember { MutableInteractionSource() }, null) {}
+            .padding(top = 16.dp),
+    ) {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("EPISÓDIOS", color = W4.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+                Text(p.titulo, color = W4.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = p.fechar), contentAlignment = Alignment.Center) {
+                LucideIcon(Lucide.X, W4.TextSecondary, size = 20.dp, descricao = "Fechar")
+            }
+        }
+        if (temporadas.size > 1) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(temporadas) { t ->
+                    val ativo = t == temporada
+                    Box(
+                        Modifier.height(34.dp).clip(W4.Pill)
+                            .background(if (ativo) W4.Action else Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, if (ativo) Color.Transparent else W4.BorderStrong, W4.Pill)
+                            .clickable { temporada = t }.padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            when (t) { -1 -> "Outros"; 0 -> "Extras"; else -> "Temporada $t" },
+                            color = if (ativo) W4.OnAction else W4.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        Text(
+            "${daTemporada.size} episódio${if (daTemporada.size == 1) "" else "s"}",
+            color = W4.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
+        )
+        LazyColumn(
+            state = lista, verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
+        ) {
+            items(daTemporada, key = { it.indice }) { ep -> LinhaEpisodio(ep) { p.escolher(ep.indice) } }
+        }
+    }
+}
+
+@Composable
+private fun LinhaEpisodio(ep: EpisodioV2, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(W4.RadiusMd)
+            .background(if (ep.atual) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+            .border(1.dp, if (ep.atual) W4.BorderStrong else Color.Transparent, W4.RadiusMd)
+            .clickable(onClick = onClick).padding(8.dp),
+    ) {
+        Box(Modifier.width(136.dp).aspectRatio(16f / 9f).clip(W4.RadiusSm).background(W4.SurfaceRaised)) {
+            if (ep.imagem != null) {
+                AsyncImage(ep.imagem, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Text(
+                    ep.numero?.toString() ?: "", color = W4.TextSecondary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (ep.atual) {
+                // o que está tocando agora: play branco no meio da imagem
+                Box(
+                    Modifier.align(Alignment.Center).size(32.dp).clip(CircleShape).background(W4.Action),
+                    contentAlignment = Alignment.Center,
+                ) { LucideIcon(Lucide.Play, W4.OnAction, size = 14.dp, preenchido = true, modifier = Modifier.padding(start = 2.dp)) }
+            }
+            if (ep.progresso != null && !ep.visto) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(ep.progresso.coerceIn(0f, 1f)).height(3.dp).background(W4.Brand))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(top = 2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOfNotNull(ep.numero?.let { "EPISÓDIO $it" }, ep.duracao).joinToString(" · "),
+                    color = W4.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+                    maxLines = 1, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (ep.visto) {
+                    Spacer(Modifier.width(8.dp))
+                    LucideIcon(Lucide.Check, W4.Success, size = 13.dp, traco = 2.6f, descricao = "Visto")
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                ep.nome, color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            ep.sinopse?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = W4.TextSecondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
