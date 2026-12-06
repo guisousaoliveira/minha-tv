@@ -129,8 +129,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(obsidian),
         )
         super.onCreate(savedInstanceState)
-        // App Beta: telas no visual do W4LLE (uma aba de cada vez); o app oficial continua igual
-        setContent { if (BuildConfig.BETA) W4Theme { App() } else BadWolfTheme { App() } }
+        // Visual W4LLE ativo no app principal e no Beta
+        setContent { W4Theme { App() } }
     }
 
     override fun onResume() {
@@ -163,8 +163,7 @@ private fun App() {
 
     Box(Modifier.fillMaxSize().background(Palette.Background)) {
         if (showWelcome) {
-            if (BuildConfig.BETA) AuthV2(isOnboarding = true, onDone = { showWelcome = false })
-            else AuthScreen(isOnboarding = true, onDone = { showWelcome = false })
+            AuthV2(isOnboarding = true, onDone = { showWelcome = false })
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(
@@ -173,43 +172,22 @@ private fun App() {
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                 ) {
-                    if (BuildConfig.BETA) {
-                        val abaAtual = AbaBeta.entries[tab.coerceIn(0, AbaBeta.entries.lastIndex)]
-                        saver.SaveableStateProvider("beta_" + abaAtual.name) {
-                            when (abaAtual) {
-                                AbaBeta.INICIO -> HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
-                                AbaBeta.FILMES -> CatalogoV2(nav, serie = false, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
-                                AbaBeta.SERIES -> CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
-                                AbaBeta.LISTA -> ListaV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
-                                AbaBeta.AO_VIVO -> AoVivoV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
-                            }
-                        }
-                    } else {
-                        saver.SaveableStateProvider(Tab.entries[tab].name) {
-                            when (Tab.entries[tab]) {
-                                Tab.HOME -> HomeScreen(nav)
-                                Tab.MOVIES -> MoviesScreen(nav)
-                                Tab.SHOWS -> ShowsScreen(nav)
-                                Tab.LIVE -> LiveScreen(nav)
-                                Tab.SETTINGS -> SettingsScreen(update, nav)
-                            }
+                    val abaAtual = AbaBeta.entries[tab.coerceIn(0, AbaBeta.entries.lastIndex)]
+                    saver.SaveableStateProvider("v2_" + abaAtual.name) {
+                        when (abaAtual) {
+                            AbaBeta.INICIO -> HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.FILMES -> CatalogoV2(nav, serie = false, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.SERIES -> CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.LISTA -> ListaV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.AO_VIVO -> AoVivoV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                         }
                     }
                 }
-                if (BuildConfig.BETA) {
-                    W4BottomBar(
-                        abas = AbaBeta.entries.map { AbaBarra(it.rotulo, it.icone, it.pontoVivo) },
-                        selecionada = tab,
-                        temSobreposicao = nav.stack.isNotEmpty(),
-                        onSelect = { i -> nav.stack.clear(); tab = i },
-                    )
-                } else ObsidianBottomBar(
-                    selectedTab = tab,
-                    hasOverlay = nav.stack.isNotEmpty(),
-                    onSelect = { i ->
-                        nav.stack.clear()
-                        tab = i
-                    },
+                W4BottomBar(
+                    abas = AbaBeta.entries.map { AbaBarra(it.rotulo, it.icone, it.pontoVivo) },
+                    selecionada = tab,
+                    temSobreposicao = nav.stack.isNotEmpty(),
+                    onSelect = { i -> nav.stack.clear(); tab = i },
                 )
             }
 
@@ -229,11 +207,11 @@ private fun App() {
                 ) {
                     saver.SaveableStateProvider(d.toString()) {
                         when (d) {
-                            is Dest.Movie -> if (BuildConfig.BETA) DetalhesFilmeV2(d.e, nav) else MovieDetailScreen(d.e, nav)
-                            is Dest.Series -> if (BuildConfig.BETA) DetalhesSerieV2(d.s, nav) else SeriesDetailScreen(d.s, nav)
-                            Dest.Search -> if (BuildConfig.BETA) BuscaV2(nav) else SearchScreen(nav)
-                            Dest.Auth -> if (BuildConfig.BETA) AuthV2(isOnboarding = false, onDone = { nav.back() }) else AuthScreen(isOnboarding = false, onDone = { nav.back() })
-                            Dest.Settings -> if (BuildConfig.BETA) AjustesV2(update, nav) else SettingsScreen(update, nav)
+                            is Dest.Movie -> DetalhesFilmeV2(d.e, nav)
+                            is Dest.Series -> DetalhesSerieV2(d.s, nav)
+                            Dest.Search -> BuscaV2(nav)
+                            Dest.Auth -> AuthV2(isOnboarding = false, onDone = { nav.back() })
+                            Dest.Settings -> AjustesV2(update, nav)
                         }
                     }
                 }

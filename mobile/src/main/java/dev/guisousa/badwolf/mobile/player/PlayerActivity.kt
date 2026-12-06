@@ -563,7 +563,7 @@ class PlayerActivity : ComponentActivity() {
             setMargins(dp(24), dp(80), dp(24), 0)
         })
         buildNextCard(root)
-        if (BuildConfig.BETA) montarV2(root)
+        montarV2(root)
         setContentView(root)
     }
 
@@ -1408,8 +1408,8 @@ class PlayerActivity : ComponentActivity() {
 
     /** Episódios da série dentro do player. */
     private fun episodesPanel() {
-        // no Beta, a lista ganha abas de temporada e cartões com imagem; os nomes de todas as temporadas chegam do TMDB
-        if (BuildConfig.BETA && v2 != null) {
+        // lista com abas de temporada e cartões com imagem; os nomes de todas as temporadas chegam do TMDB
+        if (v2 != null) {
             val eps = EpisodiosV2(episodiosV2())
             episodiosPendente = eps
             carregarTemporadasV2(eps)
@@ -1421,8 +1421,8 @@ class PlayerActivity : ComponentActivity() {
                 p != null -> "Parou em ${(p * 100).toInt()}%"
                 else -> null
             }
-            // no Beta, o nome de verdade do episódio (TMDB) no lugar de "Série · T1 E1", que só repetia o rótulo
-            val tm = if (BuildConfig.BETA) tmdbEp(e) else null
+            // nome de verdade do episódio (TMDB) no lugar de "Série · T1 E1", que só repetia o rótulo
+            val tm = tmdbEp(e)
             val nome = tm?.nome?.takeIf { it.isNotBlank() } ?: e.name
             val info = if (tm != null) listOfNotNull(duracaoPlayer(tm.duracao), detail).joinToString(" · ").ifBlank { null } else detail
             PlayerControls.Choice(listOf(epLabel(e), nome).filter { it.isNotBlank() }.joinToString("  "), info, selected = i == index)
