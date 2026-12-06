@@ -5,6 +5,8 @@ package dev.guisousa.badwolf.mobile.data
 import dev.guisousa.minhatv.core.FenixAddon
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import dev.guisousa.minhatv.core.TmdbCore
+import dev.guisousa.badwolf.mobile.BuildConfig
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
@@ -574,6 +576,51 @@ object Repository {
     // ---------- Onde parou ----------
 
     fun getResume(url: String): Long = LocalStore.getResume(url)
+    fun getDuration(url: String): Long = LocalStore.duration(url)
+
+    // ---------- App Beta (telas no visual do W4LLE, com dados do TMDB) ----------
+
+    /** Cliente do TMDB do app Beta (chave do segredo TMDB_KEY, que entra no build). */
+    val tmdb: TmdbCore by lazy { TmdbCore(BuildConfig.TMDB_KEY) }
+
+    /** Título do nosso catálogo pelo código do TMDB: [Entry] do filme ou [Show] da série; null se não temos. */
+    fun porTmdb(tmdb: Long, serie: Boolean): Any? {
+        val d = dados ?: return null
+        return if (serie) tmdbSerie[tmdb]?.let { d.seriePorId[it] }?.let { (s, c) -> serieShow(d, s, c) }
+        else tmdbFilme[tmdb]?.let { d.filmePorId[it] }?.let { (f, c) -> filmeEntry(d, f, c) }
+    }
+
+    /** Código do TMDB de um título nosso ([Entry] de filme ou [Show]), para a tela de Detalhes buscar elenco, trailer etc. */
+    fun tmdbDe(item: Any): Long? = when (item) {
+        is Entry -> if (item.url.startsWith(F)) idOf(item.url, F)?.let { filmeTmdb[it] } else null
+        is Show -> item.key.toLongOrNull()?.let { serieTmdb[it] }
+        else -> null
+    }
+
+    fun naLista(item: Any, favs: Set<String> = favorites.value): Boolean = when (item) {
+        is Entry -> item.url in favs
+        is Show -> isShowFavorite(item, favs)
+        else -> false
+    }
+
+    /** Põe/tira da Minha lista (filme ou série). Devolve se ficou na lista. */
+    fun alternarLista(item: Any): Boolean = when (item) {
+        is Entry -> toggleFavorite(item.url)
+        is Show -> toggleShowFavorite(item, null)
+        else -> false
+    }
+
+    /** Filme que não está no catálogo: fontes do Fenix (a versão preferida primeiro), prontas para o player. */
+    fun fenixFilme(tmdb: Long, titulo: String, capa: String?): List<Entry> {
+        val querLeg = LocalStore.preferredVersion == LEG
+        return FenixAddon.filme(tmdb).sortedBy { if (it.legendado == querLeg) 0 else 1 }.map { f ->
+            val v = if (f.legendado) LEG else DUB
+            Entry(
+                name = titulo, url = f.url, logo = capa, type = ContentType.MOVIE, version = v,
+                quality = listOfNotNull(f.qualidade, "Fenix", versionName(v)).joinToString(" · "),
+            )
+        }
+    }
     fun saveResume(url: String, position: Long, duration: Long) {
         val jaVisto = LocalStore.isWatched(url)
         LocalStore.saveResume(url, position, duration)

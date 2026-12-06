@@ -21,6 +21,10 @@ android {
         val catalogUrl = (project.findProperty("CATALOG_URL") as? String)?.takeIf { it.isNotBlank() }
             ?: "https://badwolf.pages.dev/app/v2/"
         buildConfigField("String", "CATALOG_URL", "\"${if (catalogUrl.endsWith("/")) catalogUrl else "$catalogUrl/"}\"")
+        // Chave do TMDB (segredo TMDB_KEY do GitHub, entra só na hora do build). Usada pelo app Beta (telas W4LLE).
+        buildConfigField("String", "TMDB_KEY", "\"${System.getenv("TMDB_KEY").orEmpty()}\"")
+        buildConfigField("boolean", "BETA", "false")
+        manifestPlaceholders["appLabel"] = "Bad Wolf TV"
     }
 
     signingConfigs {
@@ -41,6 +45,16 @@ android {
         }
         debug {
             signingConfig = signingConfigs.getByName("release")
+        }
+        // App Beta: o redesenho no visual do W4LLE. Instala ao lado do app oficial (outro identificador) e sai
+        // num arquivo separado, que a atualização automática do oficial não pega.
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "BETA", "true")
+            manifestPlaceholders["appLabel"] = "Bad Wolf Beta"
         }
     }
 
