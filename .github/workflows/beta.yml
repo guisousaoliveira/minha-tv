@@ -26,7 +26,6 @@ jobs:
 
       - name: Build do app Beta
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: |
           if [ -z "$TMDB_KEY" ]; then echo "::warning::Segredo TMDB_KEY não configurado: o Beta vai abrir sem as telas do TMDB"; fi
