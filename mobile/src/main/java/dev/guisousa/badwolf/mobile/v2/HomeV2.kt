@@ -266,8 +266,9 @@ private fun HeroTexto(it: TmdbCore.Item, posicao: Int, abrir: (TmdbCore.Item) ->
                     Text("%.1f".format(it.nota), color = W4.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            it.ano?.let { a -> Ponto(); Text(a, color = W4.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-            Ponto()
+            // "·" só entre itens (sem nota, a linha não começa com um ponto solto)
+            it.ano?.let { a -> if (it.nota > 0) Ponto(); Text(a, color = W4.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+            if (it.nota > 0 || it.ano != null) Ponto()
             Text(if (it.serie) "Série" else "Filme", color = W4.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         val generos = it.generos.mapNotNull { g -> TmdbCore.GENEROS[g] }.take(3)
