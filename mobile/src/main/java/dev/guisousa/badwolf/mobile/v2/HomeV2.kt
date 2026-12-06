@@ -162,7 +162,7 @@ private fun Topo(opacidade: Float, onSearch: () -> Unit, onConta: () -> Unit) {
             .padding(horizontal = 16.dp),
     ) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(R.drawable.logo_lobo, null, Modifier.size(28.dp))
+            AsyncImage(R.drawable.logo_lobo_vazado, null, Modifier.size(28.dp))
             Spacer(Modifier.width(8.dp))
             Text("BAD WOLF", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, letterSpacing = (-0.3).sp, color = W4.Text)
         }

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
+import dev.guisousa.badwolf.mobile.v2.AuthV2
 import dev.guisousa.badwolf.mobile.v2.HomeV2
 import dev.guisousa.badwolf.mobile.v2.Lucide
 import dev.guisousa.badwolf.mobile.v2.W4BottomBar
@@ -142,10 +143,8 @@ private fun App() {
 
     Box(Modifier.fillMaxSize().background(Palette.Background)) {
         if (showWelcome) {
-            AuthScreen(
-                isOnboarding = true,
-                onDone = { showWelcome = false },
-            )
+            if (BuildConfig.BETA) AuthV2(isOnboarding = true, onDone = { showWelcome = false })
+            else AuthScreen(isOnboarding = true, onDone = { showWelcome = false })
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(
@@ -200,7 +199,7 @@ private fun App() {
                             is Dest.Movie -> MovieDetailScreen(d.e, nav)
                             is Dest.Series -> SeriesDetailScreen(d.s, nav)
                             Dest.Search -> SearchScreen(nav)
-                            Dest.Auth -> AuthScreen(isOnboarding = false, onDone = { nav.back() })
+                            Dest.Auth -> if (BuildConfig.BETA) AuthV2(isOnboarding = false, onDone = { nav.back() }) else AuthScreen(isOnboarding = false, onDone = { nav.back() })
                         }
                     }
                 }
