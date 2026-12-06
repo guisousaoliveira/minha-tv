@@ -531,6 +531,8 @@ object Repository {
 
     fun recentSearches(): List<String> = LocalStore.recentSearches()
     fun addRecentSearch(q: String) = LocalStore.addRecentSearch(q)
+    fun removeRecentSearch(q: String) = LocalStore.removeRecentSearch(q)
+    fun clearRecentSearches() = LocalStore.clearRecentSearches()
 
     // ---------- Minha lista ----------
 

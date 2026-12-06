@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
 import dev.guisousa.badwolf.mobile.v2.AuthV2
+import dev.guisousa.badwolf.mobile.v2.BuscaV2
 import dev.guisousa.badwolf.mobile.v2.CatalogoV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesFilmeV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesSerieV2
@@ -201,7 +202,7 @@ private fun App() {
                         when (d) {
                             is Dest.Movie -> if (BuildConfig.BETA) DetalhesFilmeV2(d.e, nav) else MovieDetailScreen(d.e, nav)
                             is Dest.Series -> if (BuildConfig.BETA) DetalhesSerieV2(d.s, nav) else SeriesDetailScreen(d.s, nav)
-                            Dest.Search -> SearchScreen(nav)
+                            Dest.Search -> if (BuildConfig.BETA) BuscaV2(nav) else SearchScreen(nav)
                             Dest.Auth -> if (BuildConfig.BETA) AuthV2(isOnboarding = false, onDone = { nav.back() }) else AuthScreen(isOnboarding = false, onDone = { nav.back() })
                         }
                     }

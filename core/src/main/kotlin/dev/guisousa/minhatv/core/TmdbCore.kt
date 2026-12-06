@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -33,6 +34,7 @@ class TmdbCore(private val apiKey: String) {
         val data: String?,
         val generos: List<Int>,
         val sinopse: String,
+        val popularidade: Double = 0.0,
     ) {
         val ano: String? get() = data?.take(4)?.takeIf { it.length == 4 }
         val serie: Boolean get() = tipo == "tv"
@@ -122,8 +124,61 @@ class TmdbCore(private val apiKey: String) {
             data = o.str("release_date") ?: o.str("first_air_date"),
             generos = (o["genre_ids"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.intOrNull },
             sinopse = o.str("overview").orEmpty(),
+            popularidade = o["popularity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
         )
     }
+
+    /** Resultado de /search/multi: títulos (filmes e séries) e pessoas com a obra mais conhecida em [Pessoa.papel]. */
+    data class Busca(val itens: List<Item>, val pessoas: List<Pessoa>)
+
+    /** Busca geral no TMDB (mesmo /search/multi do W4LLE: se o primeiro resultado for pessoa, seus trabalhos vêm antes). */
+    fun buscar(consulta: String): Busca? {
+        val limpa = consulta.trim()
+        if (limpa.length < 2) return Busca(emptyList(), emptyList())
+        return memo("busca:${limpa.lowercase()}", 15 * 60_000L) {
+            val q = URLEncoder.encode(limpa, "UTF-8")
+            val o = get("/search/multi?include_adult=false&query=$q") ?: return@memo null
+            parseBusca(o["results"] as? JsonArray)
+        }
+    }
+
+    internal fun parseBusca(arr: JsonArray?): Busca {
+        val todos = arr.orEmpty().mapNotNull { it as? JsonObject }
+        // igual ao W4LLE: se a busca bateu primeiro numa pessoa, traz os trabalhos conhecidos dela pro topo
+        val daPessoa = if (todos.firstOrNull()?.str("media_type") == "person") {
+            itens(todos.first()["known_for"] as? JsonArray, null)
+        } else emptyList()
+        val titulos = (daPessoa + itens(arr, null)).distinctBy { it.tipo + it.id }
+        val pessoas = todos.filter { it.str("media_type") == "person" && it.str("profile_path") != null }
+            .take(12)
+            .mapNotNull { p ->
+                val id = p.long("id") ?: return@mapNotNull null
+                val nome = p.str("name") ?: return@mapNotNull null
+                val obra = (p["known_for"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                    .firstNotNullOfOrNull { it.str("title") ?: it.str("name") }.orEmpty()
+                Pessoa(id, nome, obra, p.str("profile_path"))
+            }
+        return Busca(titulos, pessoas)
+    }
+
+    /** Filmografia de uma pessoa (sem talk shows/telejornais nem participações como "ele mesmo", igual ao PersonView do site). */
+    fun trabalhosDaPessoa(id: Long): List<Item> = memo("pessoa:$id", 6 * 3600_000L) {
+        val o = get("/person/$id/combined_credits") ?: return@memo null
+        val ocultar = setOf(10763, 10767, 10764)
+        val self = Regex("^(self|himself|herself|themselves|themself)\\b", RegexOption.IGNORE_CASE)
+        fun extrair(arr: JsonArray?, checarPapel: Boolean): List<Pair<Item, Int>> =
+            arr.orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { obj ->
+                if (checarPapel && self.containsMatchIn(obj.str("character").orEmpty())) return@mapNotNull null
+                val item = itens(JsonArray(listOf(obj)), null).firstOrNull() ?: return@mapNotNull null
+                if (item.poster == null || item.generos.any { it in ocultar }) return@mapNotNull null
+                item to (obj.int("vote_count") ?: 0)
+            }
+        (extrair(o["cast"] as? JsonArray, checarPapel = true) + extrair(o["crew"] as? JsonArray, checarPapel = false))
+            .sortedByDescending { it.second }
+            .distinctBy { it.first.tipo + it.first.id }
+            .map { it.first }
+            .take(30)
+    }.orEmpty()
 
     /** Logo oficial do título (português, depois inglês, depois qualquer), como o pickLogo do W4LLE. */
     fun logo(tipo: String, id: Long): String? = memo("logo:$tipo:$id", 24 * 3600_000L) {

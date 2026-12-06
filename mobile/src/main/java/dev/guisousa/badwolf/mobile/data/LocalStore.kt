@@ -192,6 +192,11 @@ object LocalStore {
         edit(SEARCH_KEY) { putString(SEARCH_KEY, list.joinToString("\n")) }
     }
 
+    fun removeRecentSearch(q: String) {
+        val list = recentSearches().filterNot { it.equals(q, ignoreCase = true) }
+        edit(SEARCH_KEY) { if (list.isEmpty()) remove(SEARCH_KEY) else putString(SEARCH_KEY, list.joinToString("\n")) }
+    }
+
     fun clearRecentSearches() = edit(SEARCH_KEY) { remove(SEARCH_KEY) }
 
     // ---------- Versão e ajustes ----------
