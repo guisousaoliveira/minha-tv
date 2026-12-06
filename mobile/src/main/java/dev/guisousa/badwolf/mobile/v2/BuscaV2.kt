@@ -174,7 +174,6 @@ fun BuscaV2(nav: Nav) {
     var notaMinima by rememberSaveable { mutableIntStateOf(0) }
     var anoFiltro by rememberSaveable { mutableStateOf<String?>(null) }
     var gavetaFiltros by remember { mutableStateOf(false) }
-    var pessoaAberta by remember { mutableStateOf<TmdbCore.Pessoa?>(null) }
     var recarga by remember { mutableIntStateOf(0) }
     val lista = rememberLazyListState()
 
@@ -195,9 +194,9 @@ fun BuscaV2(nav: Nav) {
         }
     }
 
-    // fecha a gaveta ou a filmografia no botão voltar antes de sair da busca
-    BackHandler(enabled = gavetaFiltros || pessoaAberta != null) {
-        if (gavetaFiltros) gavetaFiltros = false else pessoaAberta = null
+    // fecha a gaveta de filtros no botão voltar antes de sair da busca
+    BackHandler(enabled = gavetaFiltros) {
+        gavetaFiltros = false
     }
 
     val estado by produceState(EstadoBusca(carregando = true), termo, generoIdx, lib.version, recarga) {
@@ -453,7 +452,7 @@ fun BuscaV2(nav: Nav) {
                                     CartaoPessoaBusca(p) {
                                         salvar(termo)
                                         keyboard?.hide()
-                                        pessoaAberta = p
+                                        nav.openPerson(p.id, p.nome, p.foto)
                                     }
                                 }
                             }
@@ -550,16 +549,6 @@ fun BuscaV2(nav: Nav) {
             onAno = { anoFiltro = it },
             onLimpar = limparFiltros,
             onFechar = { gavetaFiltros = false },
-        )
-
-        // Filmografia da pessoa tocada na fileira "Pessoas"
-        GavetaPessoa(
-            pessoa = pessoaAberta,
-            onFechar = { pessoaAberta = null },
-            onAbrir = { item ->
-                pessoaAberta = null
-                abrir(item)
-            },
         )
     }
 
@@ -861,106 +850,5 @@ private fun GrupoChips(titulo: String, conteudo: @Composable () -> Unit) {
             letterSpacing = 1.3.sp, modifier = Modifier.padding(bottom = 10.dp),
         )
         conteudo()
-    }
-}
-
-// =====================================================================================================================
-// Gaveta de filmografia ao tocar numa pessoa na busca
-// =====================================================================================================================
-
-@Composable
-private fun GavetaPessoa(
-    pessoa: TmdbCore.Pessoa?,
-    onFechar: () -> Unit,
-    onAbrir: (TmdbCore.Item) -> Unit,
-) {
-    val formaTopo = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-    val obras by produceState<List<TmdbCore.Item>?>(null, pessoa?.id) {
-        val p = pessoa ?: run { value = null; return@produceState }
-        value = null
-        value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.trabalhosDaPessoa(p.id) }.getOrDefault(emptyList()) }
-    }
-    Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(pessoa != null, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onFechar),
-            )
-        }
-        AnimatedVisibility(
-            pessoa != null,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-        ) {
-            pessoa?.let { p ->
-                Column(
-                    Modifier.fillMaxWidth().fillMaxHeight(0.78f).clip(formaTopo).background(W4.Surface)
-                        .border(1.dp, W4.Border, formaTopo)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                ) {
-                    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(40.dp).height(4.dp).clip(W4.Pill).background(Color.White.copy(alpha = 0.25f)))
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(W4.SurfaceRaised),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (p.foto != null) AsyncImage(img(p.foto, "w185"), p.nome, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            else LucideIcon(Lucide.User, W4.TextMuted, size = 22.dp)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(p.nome, color = W4.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Filmografia", color = W4.TextMuted, fontSize = 12.sp)
-                        }
-                        Box(
-                            Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, W4.Border, CircleShape).clickable(onClick = onFechar),
-                            contentAlignment = Alignment.Center,
-                        ) { LucideIcon(Lucide.X, W4.Text, size = 18.dp, descricao = "Fechar") }
-                    }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(W4.Border))
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp)) {
-                        val l = obras
-                        when {
-                            l == null -> items(3) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    repeat(3) { Box(Modifier.weight(1f).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.SurfaceRaised)) }
-                                }
-                            }
-                            l.isEmpty() -> item {
-                                Text(
-                                    "Nenhum título encontrado.", color = W4.TextMuted, fontSize = 14.sp, textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                                )
-                            }
-                            else -> {
-                                val linhas = l.chunked(3)
-                                items(linhas.size, key = { i -> "p:${linhas[i].first().id}:$i" }) { i ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        repeat(3) { col ->
-                                            Box(Modifier.weight(1f)) {
-                                                linhas[i].getOrNull(col)?.let { item -> Poster(item, largura = null) { onAbrir(item) } }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }

@@ -190,7 +190,7 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                     Sinopse(escolherSinopse(d, ficha?.s))
                 }
             }
-            secoesTmdb(d, abrir)
+            secoesTmdb(d, abrir) { p -> nav.openPerson(p.id, p.nome, p.foto) }
             if (d == null && !parecidos.isNullOrEmpty()) item("parecidos") {
                 TituloSecao("Mais como este")
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -316,7 +316,7 @@ fun DetalhesSerieV2(show: Show, nav: Nav) {
                     onTocar = { tocar(it) },
                 )
             }
-            secoesTmdb(d, abrir)
+            secoesTmdb(d, abrir) { p -> nav.openPerson(p.id, p.nome, p.foto) }
             if (d != null) item("info") { PainelDetalhes(d) }
         }
         BarraTopo(estado, titulo) { nav.back() }
@@ -696,12 +696,16 @@ private fun CartaoEpisodio(
 // Seções do TMDB: elenco, trailers, recomendações
 // =====================================================================================================================
 
-private fun androidx.compose.foundation.lazy.LazyListScope.secoesTmdb(d: TmdbCore.Detalhes?, abrir: (TmdbCore.Item) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.secoesTmdb(
+    d: TmdbCore.Detalhes?,
+    abrir: (TmdbCore.Item) -> Unit,
+    abrirPessoa: (TmdbCore.Pessoa) -> Unit,
+) {
     d ?: return
     if (d.elenco.isNotEmpty()) item("elenco") {
         TituloSecao("Elenco")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(d.elenco, key = { it.id }) { p -> CartaoPessoa(p) }
+            items(d.elenco, key = { it.id }) { p -> CartaoPessoa(p) { abrirPessoa(p) } }
         }
     }
     if (d.videos.isNotEmpty()) item("videos") {
@@ -720,8 +724,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.secoesTmdb(d: TmdbCor
 }
 
 @Composable
-private fun CartaoPessoa(p: TmdbCore.Pessoa) {
-    Column(Modifier.width(88.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun CartaoPessoa(p: TmdbCore.Pessoa, onClick: () -> Unit) {
+    Column(Modifier.width(88.dp).clip(W4.RadiusMd).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(84.dp).clip(CircleShape).background(W4.SurfaceRaised), contentAlignment = Alignment.Center) {
             if (p.foto != null) {
                 AsyncImage(img(p.foto, "w185"), p.nome, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

@@ -124,6 +124,9 @@ class PlayerActivity : ComponentActivity() {
     private var firstButton: View? = null
     /** Beta: estado da tela nova do player (null no app oficial, que segue com as Views de sempre). */
     private var v2: PlayerV2Estado? = null
+    /** Ouvintes guardados para tirar do player da prévia do Ao vivo quando ele for devolvido. */
+    private var ouvinte: Player.Listener? = null
+    private var analytics: androidx.media3.exoplayer.analytics.AnalyticsListener? = null
     private var tmdbJob: Job? = null
     /** Beta: episódios do TMDB da temporada que está tocando (nome e imagem do "A seguir"). */
     /** Beta: episódios do TMDB de cada temporada já buscada, da série [tmdbSerie]. */
@@ -370,39 +373,13 @@ class PlayerActivity : ComponentActivity() {
         buildViews()
         setupTouch()
 
-        // mínimo = máximo: o player nunca para de puxar o sinal. Se parasse (como antes),
-        // a conexão ficava ociosa uns 40 s e o servidor do canal derrubava, fazendo a imagem piscar.
-        // ao vivo: reserva pequena (10 s) e começa rápido, como os apps de IPTV; filme: reserva grande
+        // ao vivo aberto pela prévia da aba Ao vivo: pega o MESMO player dela, que já está tocando o canal.
+        // A imagem continua sem reconectar e o servidor (que só aceita 1 conexão) não recusa a tela cheia.
+        // O player é montado igual nos dois casos (buffer do Saimo), em criarExoPlayer.
         val live = items[index].type == ContentType.LIVE
-        // ao vivo igual ao Saimo: 32 s / 120 s / 1,5 s / 5 s e 96 MB; aparelho com pouca memória: 15/30/1,5/3 e 32 MB
-        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-        val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        val lowRam = am.isLowRamDevice || mem.totalMem <= 1_610_612_736L
-        val loadControl = DefaultLoadControl.Builder()
-            .apply {
-                when {
-                    live && lowRam -> setBufferDurationsMs(15_000, 30_000, 1_500, 3_000).setTargetBufferBytes(32 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false)
-                    live -> setBufferDurationsMs(32_000, 120_000, 1_500, 5_000).setTargetBufferBytes(96 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(true)
-                    lowRam -> setBufferDurationsMs(15_000, 30_000, 1_500, 3_000).setTargetBufferBytes(32 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false)
-                    else -> setBufferDurationsMs(30_000, 50_000, 1_500, 3_000).setTargetBufferBytes(96 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(true)
-                }
-            }
-            .build()
-        val exo = ExoPlayer.Builder(this)
-            .setLoadControl(loadControl)
-            .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
-            .setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(8_000_000L).build())
-            .setLivePlaybackSpeedControl(
-                androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl.Builder()
-                    .setFallbackMinPlaybackSpeed(1.0f).setFallbackMaxPlaybackSpeed(1.04f).build(),
-            )
-            .build()
-        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setPreferredAudioLanguages("pt", "por", "pt-BR")
-            .build()
-        // TVs que trocam a taxa de quadros sem piscar passam a mostrar filme 24 fps sem "tremidas"
-        exo.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
-        exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        val emprestimo = if (live) MotorAoVivo.emprestar(items[index].url) else null
+        val exo = emprestimo?.exo ?: criarExoPlayer(this, live)
+        analytics = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onDroppedVideoFrames(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, dropped: Int, elapsedMs: Long) {
                 android.util.Log.w("MinhaTV", "player: $dropped quadros perdidos em ${elapsedMs}ms")
             }
@@ -434,15 +411,17 @@ class PlayerActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, state: Int) {
                 if (state == Player.STATE_BUFFERING) android.util.Log.w("MinhaTV", "player: carregando (buffer)")
             }
-        })
+        }
+        analytics?.let { exo.addAnalyticsListener(it) }
         player = exo
         playerView.player = exo
-        exo.addListener(object : Player.Listener {
+        ouvinte = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = handleError(error)
 
             override fun onRenderedFirstFrame() {
                 firstFrame = true
                 handler.removeCallbacks(firstFrameWatch)
+                handler.removeCallbacks(imagemDaPreviaWatch)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -481,8 +460,9 @@ class PlayerActivity : ComponentActivity() {
                     Player.STATE_IDLE -> hideLoading()
                 }
             }
-        })
-        play(index)
+        }
+        ouvinte?.let { exo.addListener(it) }
+        play(index, emprestimo)
         handler.postDelayed(freezeWatch, 4000)
     }
 
@@ -527,7 +507,13 @@ class PlayerActivity : ComponentActivity() {
         controls.onInteract = { handler.removeCallbacks(hideControlsTask); handler.postDelayed(hideControlsTask, 5000) }
 
         // "Carregando…" no meio da tela, com a fonte que está sendo aberta embaixo
-        loadingBox = LinearLayout(this).apply {
+        // Beta: o carregando é desenhado pela tela nova (no lugar do botão de play); esta caixa só avisa quando aparece/some
+        loadingBox = object : LinearLayout(this) {
+            override fun setVisibility(visibility: Int) {
+                super.setVisibility(visibility)
+                v2?.carregando = visibility == View.VISIBLE
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
@@ -613,7 +599,7 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------------- Reprodução ----------------
 
-    private fun play(i: Int) {
+    private fun play(i: Int, emprestimo: MotorAoVivo.Emprestimo? = null) {
         saveResume()
         syncQueue()
         index = ((i % items.size) + items.size) % items.size
@@ -624,6 +610,10 @@ class PlayerActivity : ComponentActivity() {
         Repository.addRecent(e)
         if (isLive) Repository.lastChannelUrl = e.url
         sourcesJob?.cancel()
+        if (emprestimo != null && emprestimo.fontes.isNotEmpty()) {
+            assumirPrevia(e, emprestimo)
+            return
+        }
         player?.stop()
         if (!e.url.startsWith("v2:")) {
             sources = listOf(e)
@@ -667,6 +657,40 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Veio da prévia do Ao vivo: o player já toca este canal nesta fonte, então só assume o estado (sem reconectar). */
+    /**
+     * Rede de segurança da passagem prévia -> tela cheia: alguns decodificadores travam ao trocar a superfície de vídeo
+     * (tela preta com o som parado). Se a imagem não voltar em 4 s, reabre a mesma fonte em vez de esperar os 12 s do vigia.
+     */
+    private val imagemDaPreviaWatch: Runnable = Runnable {
+        android.util.Log.w("MinhaTV", "player: imagem da prévia não voltou na tela cheia, reabrindo")
+        reopenSame("Reconectando…")
+    }
+
+    private fun assumirPrevia(e: Entry, emp: MotorAoVivo.Emprestimo) {
+        sources = emp.fontes
+        sourceIndex = emp.fonteIdx.coerceIn(0, sources.lastIndex)
+        playing = sources[sourceIndex]
+        usingHlsVariant = emp.usandoHls
+        if (emp.usandoHls) tsFailed += sources[sourceIndex].url
+        firstFrame = emp.primeiraImagem
+        sourcePlayed = firstFrame
+        readyOnce = player?.playbackState == Player.STATE_READY
+        lastPlayingAt = System.currentTimeMillis()
+        livePos = -1L; liveStillMs = 0
+        firstWaitStart = System.currentTimeMillis()
+        handler.removeCallbacks(firstFrameWatch)
+        if (!firstFrame) handler.postDelayed(firstFrameWatch, 12_000L)
+        // a troca de superfície gera um novo "primeiro quadro"; sem ele, a imagem empacou na passagem
+        else handler.postDelayed(imagemDaPreviaWatch, 4_000L)
+        if (player?.playbackState == Player.STATE_BUFFERING) handler.postDelayed(showLoading, 400)
+        loadingSource.text = sourceLine()
+        setupControls()
+        if (v2 == null) showInfo() else { infoPanel.visibility = View.GONE; showControls() }
+        carregarTmdbV2(e)
+        updateButtons()
+    }
+
     /** "Fonte 2 de 5 · FHD · HLS · servidor.com" (embaixo do Carregando). */
     private fun sourceLine(): String {
         val src = playing ?: return ""
@@ -706,19 +730,7 @@ class PlayerActivity : ComponentActivity() {
     )
 
     /** http://host/live/user/pass/123.ts ou http://host/user/pass/123 -> http://host/live/user/pass/123.m3u8 */
-    private fun hlsVariant(url: String): String? {
-        val u = android.net.Uri.parse(url)
-        val segs = u.pathSegments ?: return null
-        val base = "${u.scheme}://${u.encodedAuthority}"
-        val q = u.encodedQuery?.let { "?$it" } ?: ""
-        val last = segs.lastOrNull() ?: return null
-        return when {
-            segs.size == 4 && segs[0] == "live" && last.endsWith(".ts") -> "$base/live/${segs[1]}/${segs[2]}/${last.removeSuffix(".ts")}.m3u8$q"
-            segs.size == 3 && last.all { it.isDigit() } -> "$base/live/${segs[0]}/${segs[1]}/$last.m3u8$q"
-            segs.size == 3 && last.endsWith(".ts") && last.removeSuffix(".ts").all { it.isDigit() } -> "$base/live/${segs[0]}/${segs[1]}/${last.removeSuffix(".ts")}.m3u8$q"
-            else -> null
-        }
-    }
+    private fun hlsVariant(url: String): String? = variacaoHls(url)
 
     private fun playSource(src: Entry, resume: Boolean) {
         // item do catálogo (v2:...) não é link: toca a primeira fonte dele (ou busca as fontes de novo)
@@ -1476,8 +1488,8 @@ class PlayerActivity : ComponentActivity() {
         v2 = estado
         controls.ponte = object : PlayerControls.Ponte {
             // com os controles na tela, o aviso de carregando some (ficava atrás do botão de play); volta quando eles saem
-            override fun mostrar() { estado.visivel = true; loadingBox.alpha = 0f }
-            override fun esconder() { estado.visivel = false; loadingBox.alpha = 1f }
+            override fun mostrar() { estado.visivel = true }
+            override fun esconder() { estado.visivel = false }
             override fun abrirPainel(titulo: String, itens: List<PlayerControls.Choice>, fechavel: Boolean, escolher: (Int) -> Unit, fechar: () -> Unit) {
                 estado.painel = PainelV2(titulo, itens, fechavel, escolher, fechar, episodiosPendente.also { episodiosPendente = null })
             }
@@ -1509,6 +1521,19 @@ class PlayerActivity : ComponentActivity() {
             cancelarProximo = { hideNextCard(); autoEpisodes = 0 },
         )
         nextCard.alpha = 0f
+        // o carregando antigo nunca aparece: a tela nova mostra o mesmo texto, sozinho ou dentro do botão de play
+        loadingBox.alpha = 0f
+        estado.carregando = loadingBox.visibility == View.VISIBLE
+        fun copiar(tv: TextView, onTexto: (String) -> Unit) {
+            onTexto(tv.text.toString())
+            tv.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { onTexto(s?.toString().orEmpty()) }
+            })
+        }
+        copiar(loadingText) { estado.textoCarregando = it }
+        copiar(loadingSource) { estado.fonteCarregando = it }
         // "Carregando…" e avisos: vidro escuro com borda fina e a fonte Inter, como no site
         val inter = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_medium)
         val interForte = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold)
@@ -1588,7 +1613,19 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
-        player?.release()
+        val exo = player
+        val vivo = items.isNotEmpty() && isLive
+        val tocandoAgora = vivo && sources.isNotEmpty() && playing != null
+        if (exo != null && exo === MotorAoVivo.exo) {
+            // player da prévia do Ao vivo: devolve tocando o canal atual em vez de fechar (a prévia continua sem reconectar)
+            ouvinte?.let { exo.removeListener(it) }
+            analytics?.let { exo.removeAnalyticsListener(it) }
+            playerView.player = null
+            MotorAoVivo.devolver(exo, if (tocandoAgora) current else null, if (tocandoAgora) sources else emptyList(), sourceIndex, usingHlsVariant, firstFrame)
+        } else {
+            exo?.release()
+            if (vivo) MotorAoVivo.devolver(null, current, sources, sourceIndex, usingHlsVariant, firstFrame)
+        }
         player = null
     }
 

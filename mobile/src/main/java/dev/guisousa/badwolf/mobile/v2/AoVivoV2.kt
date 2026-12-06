@@ -100,6 +100,7 @@ import dev.guisousa.badwolf.mobile.data.EpgData
 import dev.guisousa.badwolf.mobile.data.LocalStore
 import dev.guisousa.badwolf.mobile.data.Programme
 import dev.guisousa.badwolf.mobile.data.Repository
+import dev.guisousa.badwolf.mobile.player.MotorAoVivo
 import dev.guisousa.badwolf.mobile.player.PlaybackQueue
 import dev.guisousa.badwolf.mobile.player.PlayerHttp
 import dev.guisousa.badwolf.mobile.player.StableRedirectDataSource
@@ -157,17 +158,18 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
     val filtrando = termo.isNotEmpty()
 
     // estado do player de prévia no topo
-    var canalAtual by remember { mutableStateOf<Entry?>(null) }
+    // quem toca é o MotorAoVivo: o mesmo player passa para a tela cheia e volta, sem reconectar
+    val motor = MotorAoVivo
+    val canalAtual = motor.canal
+    val fontes = motor.fontes
+    val fonteIdx = motor.fonteIdx
+    val carregandoSinal = motor.carregando
+    val erroSinal = motor.erro
+    val mudo = motor.mudo
+    val pausado = motor.pausado
     var filaAtual by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var indiceAtual by remember { mutableIntStateOf(0) }
     var grupoAtual by remember { mutableStateOf<String?>(null) }
-    var fontes by remember { mutableStateOf<List<Entry>>(emptyList()) }
-    var fonteIdx by remember { mutableIntStateOf(0) }
-    var carregandoSinal by remember { mutableStateOf(false) }
-    var erroSinal by remember { mutableStateOf<String?>(null) }
-    var mudo by remember { mutableStateOf(false) }
-    var pausado by remember { mutableStateOf(false) }
-    var tentativaSinal by remember { mutableIntStateOf(0) }
 
     // atualiza relógio e progresso do EPG a cada minuto
     var agora by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -178,107 +180,21 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
         }
     }
 
-    // ExoPlayer leve dedicado à prévia no topo (pausa ao sair da tela / abrir tela cheia)
-    val exo = remember(context) {
-        val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(4_000, 15_000, 1_500, 2_500)
-            .build()
-        ExoPlayer.Builder(context).setLoadControl(load).build()
-    }
-
-    DisposableEffect(exo, lifecycleOwner) {
-        val playerListener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                carregandoSinal = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) erroSinal = null
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                // tenta automaticamente a próxima fonte do mesmo canal antes de acusar erro
-                if (fonteIdx + 1 < fontes.size) {
-                    fonteIdx++
-                } else {
-                    carregandoSinal = false
-                    erroSinal = "Sinal indisponível nesta fonte."
-                }
-            }
-        }
+    // a prévia solta a conexão quando a aba some ou o app vai para o fundo, e retoma ao voltar
+    val exo = remember(motor.versaoPlayer) { motor.player(context) }
+    DisposableEffect(lifecycleOwner) {
         val lifeObserver = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> exo.playWhenReady = false
-                Lifecycle.Event.ON_RESUME -> if (canalAtual != null && !pausado) exo.playWhenReady = true
+                Lifecycle.Event.ON_START -> motor.aoAparecer(context)
+                Lifecycle.Event.ON_STOP -> motor.aoSumir()
                 else -> Unit
             }
         }
-        exo.addListener(playerListener)
         lifecycleOwner.lifecycle.addObserver(lifeObserver)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifeObserver)
-            exo.removeListener(playerListener)
-            exo.release()
+            motor.sair()
         }
-    }
-
-    LaunchedEffect(mudo) { exo.volume = if (mudo) 0f else 1f }
-
-    // resolve as fontes do canal selecionado
-    LaunchedEffect(canalAtual?.url, tentativaSinal) {
-        val c = canalAtual ?: run {
-            exo.stop()
-            fontes = emptyList()
-            carregandoSinal = false
-            erroSinal = null
-            return@LaunchedEffect
-        }
-        exo.stop()
-        carregandoSinal = true
-        erroSinal = null
-        pausado = false
-        Repository.addRecent(c)
-        Repository.lastChannelUrl = c.url
-        val resolvidas = if (!c.url.startsWith("v2:")) listOf(c)
-        else runCatching { Repository.sources(c) }.getOrDefault(emptyList())
-        if (resolvidas.isEmpty()) {
-            fontes = emptyList()
-            carregandoSinal = false
-            erroSinal = "Nenhuma fonte disponível para este canal."
-        } else {
-            fontes = resolvidas
-            fonteIdx = 0
-        }
-    }
-
-    // prepara o ExoPlayer na fonte escolhida
-    LaunchedEffect(fontes, fonteIdx) {
-        val src = fontes.getOrNull(fonteIdx) ?: return@LaunchedEffect
-        carregandoSinal = true
-        erroSinal = null
-        val http = OkHttpDataSource.Factory(PlayerHttp.client)
-            .setUserAgent(src.userAgent ?: PlayerHttp.SAFARI_UA)
-            .setDefaultRequestProperties(buildMap {
-                put("Accept", "*/*")
-                src.referrer?.let { put("Referer", it) }
-            })
-        val base = DefaultDataSource.Factory(context, StableRedirectDataSource.Factory(http))
-        val ts = DefaultExtractorsFactory().setTsExtractorFlags(
-            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
-                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
-        )
-        val path = src.url.lowercase().substringBefore('?')
-        val item = MediaItem.Builder()
-            .setUri(Uri.parse(src.url))
-            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1.0f).setMaxPlaybackSpeed(1.04f).build())
-            .apply {
-                when {
-                    path.endsWith(".m3u8") -> setMimeType(MimeTypes.APPLICATION_M3U8)
-                    path.endsWith(".mpd") -> setMimeType(MimeTypes.APPLICATION_MPD)
-                }
-            }
-            .build()
-        exo.setMediaSource(DefaultMediaSourceFactory(base, ts).createMediaSource(item))
-        exo.prepare()
-        exo.volume = if (mudo) 0f else 1f
-        exo.playWhenReady = !pausado
     }
 
     val buscaResultados by produceState<List<GrupoExibido>?>(null, termo, lib.version) {
@@ -294,7 +210,7 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
 
     val selecionarCanal: (Entry, List<Entry>, Int, String?) -> Unit = { canal, fila, i, nomeGrupo ->
         keyboard?.hide()
-        canalAtual = canal
+        motor.tocar(context, canal)
         filaAtual = fila
         indiceAtual = i
         grupoAtual = nomeGrupo
@@ -303,7 +219,7 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
     val abrirTelaCheia = {
         val c = canalAtual
         if (c != null) {
-            exo.playWhenReady = false
+            motor.prepararTelaCheia()
             val fila = filaAtual.ifEmpty { listOf(c) }
             val i = indiceAtual.coerceIn(0, fila.lastIndex)
             val g = grupoAtual
@@ -353,7 +269,7 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                         Box(
                             Modifier.height(32.dp).clip(W4.Pill).background(Color.White.copy(alpha = 0.08f))
                                 .border(1.dp, W4.Border, W4.Pill)
-                                .clickable { fonteIdx = (fonteIdx + 1) % fontes.size }
+                                .clickable { motor.trocarFonte() }
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -363,7 +279,7 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                             )
                         }
                     }
-                    BotaoPlayerTopo(if (mudo) Lucide.VolumeX else Lucide.Volume2, if (mudo) "Ativar som" else "Mudo") { mudo = !mudo }
+                    BotaoPlayerTopo(if (mudo) Lucide.VolumeX else Lucide.Volume2, if (mudo) "Ativar som" else "Mudo") { motor.alternarMudo() }
                     val eFav = c.url in favs
                     BotaoPlayerTopo(Lucide.Bookmark, if (eFav) "Remover da Minha lista" else "Adicionar à Minha lista", preenchido = eFav) {
                         alternarFavorito(c)
@@ -398,10 +314,13 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                                 )
                             }
                         },
-                        update = { view -> if (view.player !== exo) view.player = exo },
+                        // na tela cheia a imagem vai para lá; ao voltar, a prévia reconecta a imagem no mesmo player
+                        update = { view ->
+                            val alvo = if (motor.naTelaCheia) null else exo
+                            if (view.player !== alvo) view.player = alvo
+                        },
                         modifier = Modifier.fillMaxSize().clickable {
-                            pausado = !pausado
-                            exo.playWhenReady = !pausado
+                            motor.alternarPausa()
                         },
                     )
                     if (carregandoSinal) {
@@ -410,7 +329,7 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator(color = W4.Action, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                                Girando(W4.Text, tamanho = 28.dp)
                                 Spacer(Modifier.height(8.dp))
                                 Text("Carregando sinal…", color = W4.TextSecondary, fontSize = 12.sp)
                             }
@@ -423,13 +342,13 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(16.dp)) {
                                 Text(erroSinal!!, color = W4.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                                 Spacer(Modifier.height(10.dp))
-                                BotaoVidro("Tentar de novo", Lucide.RefreshCw) { tentativaSinal++ }
+                                BotaoVidro("Tentar de novo", Lucide.RefreshCw) { motor.tentarDeNovo(context) }
                             }
                         }
                     } else if (pausado) {
                         Box(
                             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
-                                .clickable { pausado = false; exo.playWhenReady = true },
+                                .clickable { motor.alternarPausa() },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(

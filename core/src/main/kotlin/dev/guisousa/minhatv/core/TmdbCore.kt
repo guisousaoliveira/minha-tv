@@ -180,15 +180,39 @@ class TmdbCore(private val apiKey: String) {
             .take(30)
     }.orEmpty()
 
+    /**
+     * Página de uma pessoa: ficha, filmografia e links num pedido só (igual ao site).
+     * Sem biografia em português, usa a em inglês, que quase sempre existe.
+     */
+    fun pessoa(id: Long): PerfilPessoa? = memo("perfil:$id", 6 * 3600_000L) {
+        val o = get("/person/$id?append_to_response=combined_credits,external_ids") ?: return@memo null
+        val bio = o.str("biography") ?: runCatching { get("/person/$id?language=en-US")?.str("biography") }.getOrNull()
+        PessoaTmdb.montar(o, bio.orEmpty().trim()) { c -> itens(JsonArray(listOf(c)), null).firstOrNull() }
+    }
+
     /** Logo oficial do título (português, depois inglês, depois qualquer), como o pickLogo do W4LLE. */
     fun logo(tipo: String, id: Long): String? = memo("logo:$tipo:$id", 24 * 3600_000L) {
-        val o = get("/$tipo/$id/images?include_image_language=pt,en,null&language=") ?: return@memo null
+        val o = imagens(tipo, id) ?: return@memo null
         val logos = (o["logos"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val escolhida = logos.firstOrNull { it.str("iso_639_1") == "pt" }
             ?: logos.firstOrNull { it.str("iso_639_1") == "en" }
             ?: logos.firstOrNull()
         escolhida?.str("file_path") ?: ""
     }?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Pôster sem o título escrito (idioma "null" no TMDB). O banner do Início põe a logo por cima da imagem; com o
+     * pôster normal o nome do filme aparecia duas vezes, um em cima do outro.
+     */
+    fun posterSemTexto(tipo: String, id: Long): String? = memo("limpo:$tipo:$id", 24 * 3600_000L) {
+        val o = imagens(tipo, id) ?: return@memo null
+        val posters = (o["posters"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        posters.firstOrNull { it.str("iso_639_1") == null }?.str("file_path") ?: ""
+    }?.takeIf { it.isNotEmpty() }
+
+    // uma chamada só serve a logo e o pôster limpo
+    private fun imagens(tipo: String, id: Long): JsonObject? =
+        memo("imagens:$tipo:$id", 24 * 3600_000L) { get("/$tipo/$id/images?include_image_language=pt,en,null&language=") }
 
     /** Pessoa do elenco ou da equipe. [papel] = personagem (elenco) ou função (equipe). */
     data class Pessoa(val id: Long, val nome: String, val papel: String, val foto: String?)
