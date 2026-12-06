@@ -81,6 +81,7 @@ jobs:
         shell: bash
         env:
           APP_VERSION: 1.0.${{ github.run_number }}
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: ./gradlew --no-daemon :desktop:test :desktop:createDistributable
 
       # instalador próprio (Inno Setup): telas do Bad Wolf TV e "Você quer instalar por cima?"

@@ -4,6 +4,7 @@
 package dev.guisousa.minhatv.data
 
 import dev.guisousa.minhatv.core.FenixAddon
+import dev.guisousa.minhatv.core.TmdbCore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
@@ -601,4 +602,62 @@ object Repository {
     fun setVersionFor(e: Entry, v: String) = UserLibrary.definirVersao(titleKey(e), v)
 
     fun versionName(v: String) = if (v == LEG) "Legendado" else "Dublado"
+
+    // ---------- Telas no visual do W4LLE (TMDB + ponte com o nosso catálogo) ----------
+
+    /** Cliente do TMDB no Windows (chave entra só no build via TMDB_KEY). */
+    val tmdb: TmdbCore by lazy { TmdbCore(TmdbBuildKey.valor) }
+
+    /** Título do nosso catálogo pelo código do TMDB: [Entry] do filme ou [Show] da série; null se não temos. */
+    fun porTmdb(tmdb: Long, serie: Boolean): Any? {
+        val d = dados ?: return null
+        return if (serie) tmdbSerie[tmdb]?.let { d.seriePorId[it] }?.let { (s, c) -> serieShow(d, s, c) }
+        else tmdbFilme[tmdb]?.let { d.filmePorId[it] }?.let { (f, c) -> filmeEntry(d, f, c) }
+    }
+
+    /** Código do TMDB de um título nosso ([Entry] de filme ou [Show]). */
+    fun tmdbDe(item: Any): Long? = when (item) {
+        is Entry -> if (item.url.startsWith(F)) idOf(item.url, F)?.let { filmeTmdb[it] } else null
+        is Show -> item.key.toLongOrNull()?.let { serieTmdb[it] }
+        else -> null
+    }
+
+    fun chaveLista(item: Any): String? = when (item) {
+        is Entry -> item.url
+        is Show -> showRef(item)
+        else -> null
+    }
+
+    fun naLista(item: Any, lista: List<String> = UserLibrary.state.value.minhaLista): Boolean {
+        val k = chaveLista(item) ?: return false
+        return k in lista || (item is Show && lista.any { it.startsWith("$k:") })
+    }
+
+    fun alternarLista(item: Any): Boolean {
+        val k = chaveLista(item) ?: return false
+        return UserLibrary.alternarLista(k)
+    }
+
+    /** Filme que não está no catálogo: fontes do Fenix (a versão preferida primeiro), prontas para o player. */
+    fun fenixFilme(tmdb: Long, titulo: String, capa: String?): List<Entry> {
+        val querLeg = Settings.value.versaoPreferida == LEG
+        return FenixAddon.filme(tmdb).sortedBy { if (it.legendado == querLeg) 0 else 1 }.map { f ->
+            val v = if (f.legendado) LEG else DUB
+            Entry(
+                name = titulo,
+                url = f.url,
+                group = "Fenix",
+                logo = capa,
+                type = ContentType.MOVIE,
+                version = v,
+                quality = listOfNotNull(f.qualidade, "Fenix", versionName(v)).joinToString(" · "),
+            )
+        }
+    }
+
+    /** Filmes/episódios começados e ainda não terminados (para a fileira Continue Assistindo). */
+    fun continueWatching(): List<Entry> {
+        val u = UserLibrary.state.value
+        return u.recentesVod.filter { (u.progresso[it.url]?.pos ?: 0L) > 0L }
+    }
 }

@@ -89,6 +89,11 @@ import dev.guisousa.minhatv.desktop.ui.ShowDetails
 import dev.guisousa.minhatv.desktop.ui.Tab
 import dev.guisousa.minhatv.desktop.ui.VodScreen
 import dev.guisousa.minhatv.desktop.ui.rememberHover
+import dev.guisousa.minhatv.desktop.v2.HomeV2
+import dev.guisousa.minhatv.desktop.v2.W4
+import dev.guisousa.minhatv.desktop.v2.W4Rail
+import dev.guisousa.minhatv.desktop.v2.W4Theme
+import dev.guisousa.minhatv.desktop.v2.W4TopBar
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -209,24 +214,30 @@ private fun App(nav: Nav) {
     LaunchedEffect(Unit) {
         if (!Conta.conectado && !Conta.jaViuBoasVindas) nav.openAuth(0)
     }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Palette.Brand, background = Palette.Background, surface = Palette.Surface)) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Background)) {
+    var opacidadeTopo by remember { mutableStateOf(0f) }
+    W4Theme {
+        BoxWithConstraints(Modifier.fillMaxSize().background(W4.Bg)) {
             // a interface cresce com a janela (1280 dp de largura = tamanho normal)
             val scale = (maxWidth.value / 1280f).coerceIn(0.8f, 1.6f)
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale), LocalNav provides nav) {
                 Box(Modifier.fillMaxSize()) {
                     val top = nav.top
-                    if (top == Route.Player) PlayerScreen()
-                    else Column(Modifier.fillMaxSize()) {
-                        TopBar(nav)
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (top == Route.Player) {
+                        PlayerScreen()
+                    } else {
+                        val telaV2 = top == null && nav.tab == Tab.HOME
+                        Box(
+                            Modifier.fillMaxSize().then(
+                                if (telaV2) Modifier else Modifier.padding(start = 84.dp, top = 72.dp),
+                            ),
+                        ) {
                             when (top) {
                                 is Route.MovieDetails -> MovieDetails(top.e)
                                 is Route.ShowDetails -> ShowDetails(top.s)
                                 is Route.Category -> CategoryScreen(top)
                                 else -> when (nav.tab) {
-                                    Tab.HOME -> HomeScreen()
+                                    Tab.HOME -> HomeV2(onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.LIVE -> LiveScreen()
                                     Tab.MOVIES -> VodScreen(ContentType.MOVIE)
                                     Tab.SHOWS -> VodScreen(ContentType.SERIES)
@@ -236,6 +247,9 @@ private fun App(nav: Nav) {
                                 }
                             }
                         }
+                        // barra lateral expansível e topo flutuante (estilo W4LLE PC)
+                        W4Rail(nav, Modifier.align(Alignment.CenterStart))
+                        W4TopBar(nav, if (telaV2) opacidadeTopo else 1f, Modifier.align(Alignment.TopCenter))
                     }
                     nav.authModalTab?.let { tab ->
                         AuthModal(initialTab = tab, onDismiss = { nav.closeAuth() })

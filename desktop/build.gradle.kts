@@ -23,6 +23,24 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
+// Chave do TMDB: entra só na hora do build via variável de ambiente TMDB_KEY (nunca no código nem no git)
+val tmdbGenDir = layout.buildDirectory.dir("generated/tmdb")
+val gerarTmdbConfig by tasks.registering {
+    val keyProvider = providers.environmentVariable("TMDB_KEY").orElse("")
+    inputs.property("tmdbKey", keyProvider)
+    outputs.dir(tmdbGenDir)
+    doLast {
+        val dir = tmdbGenDir.get().asFile.resolve("dev/guisousa/minhatv/data")
+        dir.mkdirs()
+        val k = keyProvider.get().replace("\\", "\\\\").replace("\"", "\\\"")
+        dir.resolve("TmdbBuildKey.kt").writeText(
+            "package dev.guisousa.minhatv.data\n\ninternal object TmdbBuildKey {\n    val valor: String = \"$k\".ifBlank { System.getenv(\"TMDB_KEY\").orEmpty() }\n}\n",
+        )
+    }
+}
+sourceSets.named("main") { java.srcDir(tmdbGenDir) }
+tasks.named("compileKotlin") { dependsOn(gerarTmdbConfig) }
+
 dependencies {
     implementation(project(":core"))
     implementation(compose.desktop.currentOs)
