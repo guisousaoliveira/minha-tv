@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
 import dev.guisousa.badwolf.mobile.v2.AbaBarra
+import dev.guisousa.badwolf.mobile.v2.AjustesV2
 import dev.guisousa.badwolf.mobile.v2.AoVivoV2
 import dev.guisousa.badwolf.mobile.v2.AuthV2
 import dev.guisousa.badwolf.mobile.v2.BuscaV2
@@ -73,8 +74,6 @@ import dev.guisousa.badwolf.mobile.v2.DetalhesSerieV2
 import dev.guisousa.badwolf.mobile.v2.HomeV2
 import dev.guisousa.badwolf.mobile.v2.ListaV2
 import dev.guisousa.badwolf.mobile.v2.Lucide
-import dev.guisousa.badwolf.mobile.v2.LucideIcon
-import dev.guisousa.badwolf.mobile.v2.W4
 import dev.guisousa.badwolf.mobile.v2.W4BottomBar
 import dev.guisousa.badwolf.mobile.v2.W4Theme
 import dev.guisousa.badwolf.mobile.data.Entry
@@ -234,21 +233,7 @@ private fun App() {
                             is Dest.Series -> if (BuildConfig.BETA) DetalhesSerieV2(d.s, nav) else SeriesDetailScreen(d.s, nav)
                             Dest.Search -> if (BuildConfig.BETA) BuscaV2(nav) else SearchScreen(nav)
                             Dest.Auth -> if (BuildConfig.BETA) AuthV2(isOnboarding = false, onDone = { nav.back() }) else AuthScreen(isOnboarding = false, onDone = { nav.back() })
-                            Dest.Settings -> Box(Modifier.fillMaxSize().background(W4.Bg)) {
-                                Column(Modifier.fillMaxSize()) {
-                                    Row(
-                                        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 16.dp, top = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(
-                                            Modifier.size(40.dp).clip(CircleShape).background(W4.Glass)
-                                                .border(1.dp, W4.BorderStrong, CircleShape).clickable { nav.back() },
-                                            contentAlignment = Alignment.Center,
-                                        ) { LucideIcon(Lucide.ArrowLeft, W4.Text, size = 20.dp, descricao = "Voltar") }
-                                    }
-                                    Box(Modifier.weight(1f)) { SettingsScreen(update, nav) }
-                                }
-                            }
+                            Dest.Settings -> if (BuildConfig.BETA) AjustesV2(update, nav) else SettingsScreen(update, nav)
                         }
                     }
                 }
