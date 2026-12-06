@@ -1,0 +1,134 @@
+package dev.guisousa.badwolf.mobile.v2
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.guisousa.badwolf.mobile.R
+
+/**
+ * Sistema visual do W4LLE (src/theme.js do site) para o app Beta: preto profundo em camadas, branco como cor de
+ * ação, cyan só no ícone ativo da navegação e na linha de progresso, sem brilho colorido.
+ */
+object W4 {
+    val Action = Color(0xFFF5F5F7)
+    val OnAction = Color(0xFF0B0B0E)
+    /** Só para a navegação ativa e a linha de progresso. */
+    val Brand = Color(0xFF00E5FF)
+    val Bg = Color(0xFF050507)
+    val BgDeep = Color(0xFF000000)
+    val Surface = Color(0xFF111216)
+    val SurfaceRaised = Color(0xFF1A1B21)
+    /** Vidro: sempre com fundo por trás (o Android antigo não desfoca; a transparência já dá o efeito). */
+    val Glass = Color(0xB8111216)
+    val Border = Color(0x14FFFFFF)
+    val BorderStrong = Color(0x29FFFFFF)
+    val Text = Color(0xFFF5F5F7)
+    val TextSecondary = Color(0xB8EBEBF5)
+    val TextMuted = Color(0x73EBEBF5)
+    val TextDisabled = Color(0x40EBEBF5)
+    val Success = Color(0xFF30D158)
+    val Warning = Color(0xFFFFD60A)
+    val Danger = Color(0xFFFF453A)
+    val Live = Color(0xFFE24B4A)
+
+    val RadiusXs = RoundedCornerShape(4.dp)
+    val RadiusSm = RoundedCornerShape(8.dp)
+    val RadiusMd = RoundedCornerShape(12.dp)
+    val RadiusLg = RoundedCornerShape(16.dp)
+    val RadiusXl = RoundedCornerShape(22.dp)
+    val Pill = RoundedCornerShape(999.dp)
+
+    val Inter = FontFamily(
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.inter_bold, FontWeight.Bold),
+        Font(R.font.inter_extrabold, FontWeight.ExtraBold),
+    )
+}
+
+@Composable
+fun W4Theme(content: @Composable () -> Unit) {
+    val base = TextStyle(fontFamily = W4.Inter, color = W4.Text)
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = W4.Action, onPrimary = W4.OnAction, background = W4.Bg, onBackground = W4.Text,
+            surface = W4.Surface, onSurface = W4.Text, surfaceVariant = W4.SurfaceRaised, onSurfaceVariant = W4.TextSecondary,
+            outline = W4.Border, error = W4.Danger,
+        ),
+        typography = Typography(
+            bodyLarge = base, bodyMedium = base, bodySmall = base, labelLarge = base, labelMedium = base, labelSmall = base,
+            titleLarge = base, titleMedium = base, titleSmall = base, headlineSmall = base, headlineMedium = base,
+        ),
+        content = content,
+    )
+}
+
+/** Ícones Lucide (os mesmos do site, lucide-static 0.564.0, licença ISC), desenhados com traço. */
+object Lucide {
+    val ArrowLeft = listOf("m12 19-7-7 7-7", "M19 12H5")
+    val Bookmark = listOf("M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z")
+    val Check = listOf("M20 6 9 17l-5-5")
+    val ChevronLeft = listOf("m15 18-6-6 6-6")
+    val ChevronRight = listOf("m9 18 6-6-6-6")
+    val Clock = listOf("M12 6v6l4 2", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0")
+    val Film = listOf("M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z", "M7 3v18", "M3 7.5h4", "M3 12h18", "M3 16.5h4", "M17 3v18", "M17 7.5h4", "M17 16.5h4")
+    val History = listOf("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M12 7v5l4 2")
+    val House = listOf("M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8", "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
+    val Info = listOf("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M12 16v-4", "M12 8h.01")
+    val Pause = listOf("M15 3h3a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-16a1 1 0 0 1 1 -1z", "M6 3h3a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-16a1 1 0 0 1 1 -1z")
+    val Play = listOf("M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z")
+    val Plus = listOf("M5 12h14", "M12 5v14")
+    val Radio = listOf("M16.247 7.761a6 6 0 0 1 0 8.478", "M19.075 4.933a10 10 0 0 1 0 14.134", "M4.925 19.067a10 10 0 0 1 0-14.134", "M7.753 16.239a6 6 0 0 1 0-8.478", "M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0")
+    val Search = listOf("m21 21-4.34-4.34", "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0")
+    val Settings = listOf("M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915", "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0")
+    val Star = listOf("M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z")
+    val Tv = listOf("m17 2-5 5-5-5", "M4 7h16a2 2 0 0 1 2 2v11a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2z")
+    val User = listOf("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0")
+    val Volume2 = listOf("M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z", "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728")
+    val VolumeX = listOf("M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z", "M22 9L16 15", "M16 9L22 15")
+    val X = listOf("M18 6 6 18", "m6 6 12 12")
+}
+
+private val iconeCache = HashMap<String, ImageVector>()
+
+/** Monta o ícone Lucide com a espessura de traço pedida (o site usa 1,8 normal e 2,3 ativo na barra de baixo). */
+fun lucide(paths: List<String>, traco: Float = 2f, preenchido: Boolean = false): ImageVector {
+    val chave = "${paths.hashCode()}:$traco:$preenchido"
+    return iconeCache.getOrPut(chave) {
+        val b = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        paths.forEach { d ->
+            b.addPath(
+                pathData = PathParser().parsePathString(d).toNodes(),
+                fill = if (preenchido) SolidColor(Color.White) else null,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = traco,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+        b.build()
+    }
+}
+
+@Composable
+fun LucideIcon(paths: List<String>, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.dp, traco: Float = 2f, preenchido: Boolean = false, descricao: String? = null) {
+    Icon(lucide(paths, traco, preenchido), descricao, modifier.size(size), tint = tint)
+}

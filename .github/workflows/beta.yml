@@ -1,0 +1,96 @@
+name: App Beta (celular)
+
+# Redesenho no visual do W4LLE (branch "redesign"). Gera o APK "Bad Wolf Beta", que instala ao lado do app oficial,
+# publica como pré-lançamento (a atualização automática do app oficial só olha a versão oficial mais recente e
+# ignora pré-lançamentos) e tira prints num celular virtual.
+on:
+  push:
+    branches: [redesign]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build do app Beta
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: |
+          if [ -z "$TMDB_KEY" ]; then echo "::warning::Segredo TMDB_KEY não configurado: o Beta vai abrir sem as telas do TMDB"; fi
+          ./gradlew --no-daemon :mobile:assembleBeta
+          cp mobile/build/outputs/apk/beta/mobile-beta.apk Mobile-BadWolfBeta.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mobile-BadWolfBeta-apk
+          path: Mobile-BadWolfBeta.apk
+
+      - name: Publicar pré-lançamento
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: beta-celular-${{ github.run_number }}
+          name: Bad Wolf Beta (celular) ${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          body: |
+            App Beta do celular: redesenho no visual do W4LLE. Instala ao lado do app oficial ("Bad Wolf Beta").
+            Commit: ${{ github.sha }}
+          files: Mobile-BadWolfBeta.apk
+
+  prints:
+    needs: beta
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mobile-BadWolfBeta-apk
+
+      - name: Liberar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Celular virtual e prints
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash scripts/preview-beta.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: previa-beta
+          path: previews/
+
+      - name: Guardar prints no branch "previa-beta"
+        if: always()
+        run: |
+          cd previews
+          git init -q -b previa-beta
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "Prévia do Beta ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" previa-beta

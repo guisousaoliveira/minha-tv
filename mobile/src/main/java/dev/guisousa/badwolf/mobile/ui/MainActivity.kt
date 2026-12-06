@@ -60,7 +60,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
+import dev.guisousa.badwolf.mobile.v2.HomeV2
+import dev.guisousa.badwolf.mobile.v2.Lucide
+import dev.guisousa.badwolf.mobile.v2.W4BottomBar
+import dev.guisousa.badwolf.mobile.v2.W4Theme
 import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.Repository
 import dev.guisousa.badwolf.mobile.data.Show
@@ -103,7 +108,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(obsidian),
         )
         super.onCreate(savedInstanceState)
-        setContent { BadWolfTheme { App() } }
+        // App Beta: telas no visual do W4LLE (uma aba de cada vez); o app oficial continua igual
+        setContent { if (BuildConfig.BETA) W4Theme { App() } else BadWolfTheme { App() } }
     }
 
     override fun onResume() {
@@ -149,7 +155,7 @@ private fun App() {
                 ) {
                     saver.SaveableStateProvider(Tab.entries[tab].name) {
                         when (Tab.entries[tab]) {
-                            Tab.HOME -> HomeScreen(nav)
+                            Tab.HOME -> if (BuildConfig.BETA) HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else HomeScreen(nav)
                             Tab.MOVIES -> MoviesScreen(nav)
                             Tab.SHOWS -> ShowsScreen(nav)
                             Tab.LIVE -> LiveScreen(nav)
@@ -157,7 +163,14 @@ private fun App() {
                         }
                     }
                 }
-                ObsidianBottomBar(
+                if (BuildConfig.BETA) {
+                    W4BottomBar(
+                        abas = Tab.entries.map { it.label to iconeDaAba(it) },
+                        selecionada = tab,
+                        temSobreposicao = nav.stack.isNotEmpty(),
+                        onSelect = { i -> nav.stack.clear(); tab = i },
+                    )
+                } else ObsidianBottomBar(
                     selectedTab = tab,
                     hasOverlay = nav.stack.isNotEmpty(),
                     onSelect = { i ->
@@ -194,6 +207,14 @@ private fun App() {
         }
     }
     UpdateDialog(update)
+}
+
+private fun iconeDaAba(t: Tab): List<String> = when (t) {
+    Tab.HOME -> Lucide.House
+    Tab.MOVIES -> Lucide.Film
+    Tab.SHOWS -> Lucide.Tv
+    Tab.LIVE -> Lucide.Radio
+    Tab.SETTINGS -> Lucide.Settings
 }
 
 /** Barra inferior compacta em vidro obsidiana espelhando o BottomNav do W4LLE TV mobile. */
