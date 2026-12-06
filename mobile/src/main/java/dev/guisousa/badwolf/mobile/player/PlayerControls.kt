@@ -111,6 +111,19 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
     var visible = false
         private set
 
+    /**
+     * Beta: outra tela desenha os controles e o painel (Compose, no visual do W4LLE).
+     * Com ela ligada, esta classe só guarda o estado (visível, painel aberto, o que fazer ao fechar)
+     * e as Views antigas ficam escondidas. No app oficial fica null e nada muda.
+     */
+    interface Ponte {
+        fun mostrar()
+        fun esconder()
+        fun abrirPainel(titulo: String, itens: List<Choice>, fechavel: Boolean, escolher: (Int) -> Unit, fechar: () -> Unit)
+        fun fecharPainel()
+    }
+    var ponte: Ponte? = null
+
     init {
         top = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -233,6 +246,7 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
     }
 
     fun show(focus: View?) {
+        ponte?.let { visible = true; it.mostrar(); return }
         top.visibility = View.VISIBLE
         bottom.visibility = View.VISIBLE
         if (!visible) focus?.requestFocus()
@@ -240,6 +254,7 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
     }
 
     fun hide() {
+        ponte?.let { visible = false; it.esconder(); return }
         top.visibility = View.GONE
         bottom.visibility = View.GONE
         visible = false
@@ -282,6 +297,13 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
 
     /** Abre o painel do lado direito. O foco começa no item escolhido agora. [onClosed] só roda se fechar com VOLTAR. */
     fun showPanel(title: String, items: List<Choice>, onClosed: (() -> Unit)? = null, onPick: (Int) -> Unit) {
+        ponte?.let { p ->
+            onPanelClosed = onClosed
+            panelVisible = true
+            hide()
+            p.abrirPainel(title, items, onClosed == null, { i -> onPanelClosed = null; hidePanel(); onPick(i) }, { hidePanel() })
+            return
+        }
         panelTitle.text = title
         panelList.removeAllViews()
         var focusView: View? = null
@@ -316,6 +338,7 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
     }
 
     fun hidePanel() {
+        ponte?.fecharPainel()
         scrim.visibility = View.GONE
         panel.visibility = View.GONE
         panelVisible = false

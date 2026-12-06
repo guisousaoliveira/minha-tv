@@ -597,6 +597,13 @@ object Repository {
         else -> null
     }
 
+    /** Player do Beta: tipo e id no TMDB do que está tocando (episódio usa o id da série), para a logo e o nome do episódio. */
+    fun tmdbDoPlayer(e: Entry): Pair<String, Long>? = when {
+        e.url.startsWith(F) -> idOf(e.url, F)?.let { filmeTmdb[it] }?.let { "movie" to it }
+        e.url.startsWith(E) -> idOf(e.url, E)?.let { serieTmdb[it] }?.let { "tv" to it }
+        else -> null
+    }
+
     fun naLista(item: Any, favs: Set<String> = favorites.value): Boolean = when (item) {
         is Entry -> item.url in favs
         is Show -> isShowFavorite(item, favs)
