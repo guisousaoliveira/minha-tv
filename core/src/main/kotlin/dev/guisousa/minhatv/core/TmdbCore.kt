@@ -93,6 +93,21 @@ class TmdbCore(private val apiKey: String) {
             out.distinctBy { it.tipo + it.id }.takeIf { it.isNotEmpty() }
         }.orEmpty()
 
+    /** Uma página só, com o total: a grade de um gênero mostra "12.345 filmes" e vai pedindo mais ao rolar. */
+    data class Pagina(val itens: List<Item>, val totalPaginas: Int, val total: Int?)
+
+    fun pagina(caminho: String, numero: Int, tipoPadrao: String? = null): Pagina? = memo("pagina:$caminho:$numero", 30 * 60_000L) {
+        val tipo = tipoPadrao ?: when {
+            "/tv" in caminho -> "tv"
+            "/movie" in caminho -> "movie"
+            else -> null
+        }
+        val sep = if ('?' in caminho) '&' else '?'
+        val o = get("$caminho${sep}page=$numero") ?: return@memo null
+        // a API do TMDB não entrega nada depois da página 500
+        Pagina(itens(o["results"] as? JsonArray, tipo), minOf(o.int("total_pages") ?: 0, 500), o.int("total_results"))
+    }
+
     internal fun itens(arr: JsonArray?, tipoPadrao: String?): List<Item> = arr.orEmpty().mapNotNull { el ->
         val o = el as? JsonObject ?: return@mapNotNull null
         val tipo = o.str("media_type") ?: tipoPadrao ?: return@mapNotNull null

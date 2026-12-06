@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Conta
 import dev.guisousa.badwolf.mobile.v2.AuthV2
+import dev.guisousa.badwolf.mobile.v2.CatalogoV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesFilmeV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesSerieV2
 import dev.guisousa.badwolf.mobile.v2.HomeV2
@@ -158,8 +159,8 @@ private fun App() {
                     saver.SaveableStateProvider(Tab.entries[tab].name) {
                         when (Tab.entries[tab]) {
                             Tab.HOME -> if (BuildConfig.BETA) HomeV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else HomeScreen(nav)
-                            Tab.MOVIES -> MoviesScreen(nav)
-                            Tab.SHOWS -> ShowsScreen(nav)
+                            Tab.MOVIES -> if (BuildConfig.BETA) CatalogoV2(nav, serie = false, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else MoviesScreen(nav)
+                            Tab.SHOWS -> if (BuildConfig.BETA) CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.stack.clear(); tab = Tab.SETTINGS.ordinal }) else ShowsScreen(nav)
                             Tab.LIVE -> LiveScreen(nav)
                             Tab.SETTINGS -> SettingsScreen(update, nav)
                         }

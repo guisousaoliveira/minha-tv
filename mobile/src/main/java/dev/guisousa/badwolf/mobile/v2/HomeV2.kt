@@ -90,7 +90,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Fileiras da tela Início, as mesmas do W4LLE (Views.jsx > HomeView), na mesma ordem. */
-private class Fileira(val titulo: String, val caminho: String, val top10: Boolean = false)
+internal class Fileira(val titulo: String, val caminho: String, val top10: Boolean = false, val genero: Int? = null)
 
 private val FILEIRAS = listOf(
     Fileira("Top 10 do Brasil Hoje", "/trending/all/day", top10 = true),
@@ -151,7 +151,7 @@ internal fun alturaHero() = (LocalConfiguration.current.screenHeightDp * 0.72f).
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun Topo(opacidade: Float, onSearch: () -> Unit, onConta: () -> Unit) {
+internal fun Topo(opacidade: Float, onSearch: () -> Unit, onConta: () -> Unit) {
     Box(
         Modifier.fillMaxWidth()
             // o Android não desfoca o que passa por trás como o backdrop-filter do site; com o vidro claro o botão
@@ -233,7 +233,7 @@ private fun Hero(itens: List<TmdbCore.Item>, abrir: (TmdbCore.Item) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AnimatedContent(atual, transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(300)) }, label = "texto") { i ->
-                HeroTexto(itens[i], i, abrir)
+                HeroTexto(itens[i], "EM ALTA · #${i + 1} NA SEMANA", abrir)
             }
             Pontos(itens.size, atual) { atual = it; toques++ }
         }
@@ -241,7 +241,7 @@ private fun Hero(itens: List<TmdbCore.Item>, abrir: (TmdbCore.Item) -> Unit) {
 }
 
 @Composable
-private fun HeroTexto(it: TmdbCore.Item, posicao: Int, abrir: (TmdbCore.Item) -> Unit) {
+internal fun HeroTexto(it: TmdbCore.Item, rotulo: String, abrir: (TmdbCore.Item) -> Unit) {
     val context = LocalContext.current
     val logo by produceState<String?>(null, it.id) { value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.logo(it.tipo, it.id) }.getOrNull() } }
     val favs by Repository.favorites.collectAsState()
@@ -252,7 +252,7 @@ private fun HeroTexto(it: TmdbCore.Item, posicao: Int, abrir: (TmdbCore.Item) ->
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "EM ALTA · #${posicao + 1} NA SEMANA", color = W4.TextSecondary, fontSize = 11.sp,
+            rotulo, color = W4.TextSecondary, fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -374,16 +374,28 @@ fun BotaoVidro(texto: String, icone: List<String>?, modifier: Modifier = Modifie
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-internal fun TituloSecao(texto: String, topo: androidx.compose.ui.unit.Dp = 32.dp) {
-    Text(
+internal fun TituloSecao(texto: String, topo: androidx.compose.ui.unit.Dp = 32.dp, onVerTudo: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = topo, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         // .section-title do site no celular: 18px, semibold, tracking-tight
-        texto, color = W4.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = topo, bottom = 16.dp),
-    )
+        Text(
+            texto, color = W4.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        // "Ver tudo" do GenericCarousel do site: leva pra grade completa daquele gênero
+        if (onVerTudo != null) {
+            Row(Modifier.clip(W4.Pill).clickable(onClick = onVerTudo).padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ver tudo", color = W4.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                LucideIcon(Lucide.ChevronRight, W4.TextSecondary, size = 16.dp)
+            }
+        }
+    }
 }
 
 @Composable
-private fun FileiraTmdb(f: Fileira, abrir: (TmdbCore.Item) -> Unit) {
+internal fun FileiraTmdb(f: Fileira, abrir: (TmdbCore.Item) -> Unit, onVerTudo: (() -> Unit)? = null) {
     val itens by produceState<List<TmdbCore.Item>?>(null, f.caminho) {
         value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.lista(f.caminho) }.getOrDefault(emptyList()) }
             .filter { it.poster != null }.let { if (f.top10) it.take(10) else it }
@@ -391,7 +403,7 @@ private fun FileiraTmdb(f: Fileira, abrir: (TmdbCore.Item) -> Unit) {
     val l = itens
     if (l != null && l.isEmpty()) return
     // logo abaixo do banner o site deixa só o mt-2; as outras fileiras ficam mais espaçadas
-    TituloSecao(f.titulo, topo = if (f.top10) 8.dp else 32.dp)
+    TituloSecao(f.titulo, topo = if (f.top10) 8.dp else 32.dp, onVerTudo = onVerTudo)
     // pôster de 130 com 10 de espaço e 16 de margem, como o MediaCarousel do site no celular
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(if (f.top10) 0.dp else 10.dp)) {
         if (l == null) {
@@ -405,9 +417,9 @@ private fun FileiraTmdb(f: Fileira, abrir: (TmdbCore.Item) -> Unit) {
 }
 
 @Composable
-private fun Poster(it: TmdbCore.Item, largura: androidx.compose.ui.unit.Dp = 130.dp, onClick: () -> Unit) {
+internal fun Poster(it: TmdbCore.Item, largura: androidx.compose.ui.unit.Dp? = 130.dp, onClick: () -> Unit) {
     Box(
-        Modifier.width(largura).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface)
+        (if (largura != null) Modifier.width(largura) else Modifier.fillMaxWidth()).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface)
             .border(1.dp, Color.White.copy(alpha = 0.06f), W4.RadiusMd).clickable(onClick = onClick),
     ) {
         AsyncImage(img(it.poster, "w342"), it.titulo, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -445,9 +457,9 @@ private fun Top10Card(numero: Int, it: TmdbCore.Item, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ContinuarAssistindo(itens: List<Entry>) {
+internal fun ContinuarAssistindo(itens: List<Entry>, titulo: String = "Continue Assistindo") {
     val context = LocalContext.current
-    TituloSecao("Continue Assistindo")
+    TituloSecao(titulo)
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         itemsIndexed(itens, key = { _, e -> e.url }) { i, e ->
             val pos = Repository.getResume(e.url)
@@ -469,7 +481,7 @@ private fun ContinuarAssistindo(itens: List<Entry>) {
 }
 
 @Composable
-private fun Aviso(texto: String, detalhe: String) {
+internal fun Aviso(texto: String, detalhe: String) {
     Column(Modifier.fillMaxWidth().padding(32.dp).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(80.dp))
         Text(texto, color = W4.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
