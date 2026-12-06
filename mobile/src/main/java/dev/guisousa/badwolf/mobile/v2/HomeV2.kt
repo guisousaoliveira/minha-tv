@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -62,10 +63,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -92,7 +93,7 @@ import kotlinx.coroutines.withContext
 private class Fileira(val titulo: String, val caminho: String, val top10: Boolean = false)
 
 private val FILEIRAS = listOf(
-    Fileira("Top 10 hoje", "/trending/all/day", top10 = true),
+    Fileira("Top 10 do Brasil Hoje", "/trending/all/day", top10 = true),
     Fileira("Lançamentos", "/movie/now_playing"),
     Fileira("Filmes em Alta", "/trending/movie/week"),
     Fileira("Séries em Alta", "/trending/tv/week"),
@@ -133,8 +134,10 @@ fun HomeV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                     else -> Hero(d, abrir)
                 }
             }
+            // mesma ordem do HomeView do site: o Top 10 vem logo abaixo do banner, antes do Continue Assistindo
+            item(key = FILEIRAS[0].caminho) { FileiraTmdb(FILEIRAS[0], abrir) }
             if (continuar.isNotEmpty()) item { ContinuarAssistindo(continuar) }
-            FILEIRAS.forEach { f -> item(key = f.caminho) { FileiraTmdb(f, abrir) } }
+            FILEIRAS.drop(1).forEach { f -> item(key = f.caminho) { FileiraTmdb(f, abrir) } }
         }
         Topo(opacidadeTopo, onSearch, onConta)
     }
@@ -151,7 +154,9 @@ private fun alturaHero() = (LocalConfiguration.current.screenHeightDp * 0.72f).d
 private fun Topo(opacidade: Float, onSearch: () -> Unit, onConta: () -> Unit) {
     Box(
         Modifier.fillMaxWidth()
-            .background(W4.Glass.copy(alpha = W4.Glass.alpha * opacidade))
+            // o Android não desfoca o que passa por trás como o backdrop-filter do site; com o vidro claro o botão
+            // branco aparecia nítido atrás do topo, então o fundo fica quase opaco depois de rolar
+            .background(W4.Bg.copy(alpha = 0.94f * opacidade))
             .statusBarsPadding()
             .height(56.dp)
             .padding(horizontal = 16.dp),
@@ -222,10 +227,16 @@ private fun Hero(itens: List<TmdbCore.Item>, abrir: (TmdbCore.Item) -> Unit) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to W4.Bg.copy(alpha = 0.55f), 0.22f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.38f to Color.Transparent, 0.7f to W4.Bg.copy(alpha = 0.5f), 1f to W4.Bg.copy(alpha = 0.85f))))
 
-        AnimatedContent(atual, Modifier.align(Alignment.BottomCenter), transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(300)) }, label = "texto") { i ->
-            HeroTexto(itens[i], i, abrir)
+        // texto, botões e pontinhos num bloco só, a 6% do fim do banner (como o site no celular)
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = altura * 0.06f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AnimatedContent(atual, transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(300)) }, label = "texto") { i ->
+                HeroTexto(itens[i], i, abrir)
+            }
+            Pontos(itens.size, atual) { atual = it; toques++ }
         }
-        Pontos(itens.size, atual, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)) { atual = it; toques++ }
     }
 }
 
@@ -237,7 +248,7 @@ private fun HeroTexto(it: TmdbCore.Item, posicao: Int, abrir: (TmdbCore.Item) ->
     val nosso = remember(it.id, it.tipo) { Repository.porTmdb(it.id, it.serie) }
     val naLista = nosso != null && Repository.naLista(nosso, favs)
     Column(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -281,34 +292,50 @@ private fun HeroTexto(it: TmdbCore.Item, posicao: Int, abrir: (TmdbCore.Item) ->
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Column(Modifier.widthIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BotaoPrimario("Assistir", Lucide.Play, Modifier.fillMaxWidth()) { abrir(it) }
+        // no celular o site usa: Assistir ocupando a largura toda e, embaixo, dois botões redondos (Detalhes e Minha lista)
+        Spacer(Modifier.height(12.dp))
+        Column(Modifier.widthIn(max = 340.dp).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BotaoPrimario("Assistir", Lucide.Play, Modifier.fillMaxWidth(), compacto = true) { abrir(it) }
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BotaoVidro(if (naLista) "Na lista" else "Minha lista", if (naLista) Lucide.Check else Lucide.Plus, Modifier.weight(1f)) {
+                BotaoRedondo(Lucide.Info, "Ver detalhes") { abrir(it) }
+                BotaoRedondo(if (naLista) Lucide.Check else Lucide.Plus, if (naLista) "Remover da Minha lista" else "Adicionar à Minha lista") {
                     if (nosso == null) Toast.makeText(context, "Este título não está disponível no catálogo.", Toast.LENGTH_SHORT).show()
                     else {
                         val agora = Repository.alternarLista(nosso)
                         Toast.makeText(context, if (agora) "Adicionado à Minha lista" else "Removido da Minha lista", Toast.LENGTH_SHORT).show()
                     }
                 }
-                BotaoVidro("Detalhes", Lucide.Info, Modifier.weight(1f)) { abrir(it) }
             }
         }
     }
+}
+
+/** .btn-icon do site: redondo, vidro claro (branco 8%) com borda. */
+@Composable
+fun BotaoRedondo(icone: List<String>, descricao: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, W4.BorderStrong, CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { LucideIcon(icone, W4.Text, size = 18.dp, descricao = descricao) }
 }
 
 @Composable
 private fun Ponto() = Text("·", color = W4.TextMuted, fontSize = 13.sp)
 
 @Composable
-private fun Pontos(total: Int, atual: Int, modifier: Modifier, onClick: (Int) -> Unit) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun Pontos(total: Int, atual: Int, onClick: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         repeat(total) { i ->
-            Box(
-                Modifier.height(4.dp).width(if (i == atual) 18.dp else 6.dp).clip(W4.Pill)
-                    .background(if (i == atual) W4.Text else W4.Text.copy(alpha = 0.3f)).clickable { onClick(i) },
-            )
+            // o ativo estica (5 → 28) em 420 ms, como o "duration-slow" do site
+            val largura by animateDpAsState(if (i == atual) 28.dp else 5.dp, tween(420, easing = W4Ease), label = "ponto")
+            Box(Modifier.clip(W4.Pill).clickable { onClick(i) }.padding(4.dp)) {
+                Box(
+                    Modifier.height(5.dp).width(largura).clip(W4.Pill)
+                        .background(if (i == atual) W4.Text else W4.Text.copy(alpha = 0.35f)),
+                )
+            }
         }
     }
 }
@@ -318,13 +345,15 @@ private fun Pontos(total: Int, atual: Int, modifier: Modifier, onClick: (Int) ->
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-fun BotaoPrimario(texto: String, icone: List<String>?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun BotaoPrimario(texto: String, icone: List<String>?, modifier: Modifier = Modifier, compacto: Boolean = false, onClick: () -> Unit) {
+    // compacto = tamanho do site no celular (h-11, texto 14, ícone 16)
     Row(
-        modifier.height(48.dp).clip(W4.Pill).background(W4.Action).clickable(onClick = onClick).padding(horizontal = 22.dp),
+        modifier.height(if (compacto) 44.dp else 48.dp).clip(W4.Pill).background(W4.Action).clickable(onClick = onClick)
+            .padding(horizontal = if (compacto) 20.dp else 22.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        icone?.let { LucideIcon(it, W4.OnAction, size = 18.dp, preenchido = it === Lucide.Play); Spacer(Modifier.width(8.dp)) }
-        Text(texto, color = W4.OnAction, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        icone?.let { LucideIcon(it, W4.OnAction, size = if (compacto) 16.dp else 18.dp, preenchido = it === Lucide.Play); Spacer(Modifier.width(8.dp)) }
+        Text(texto, color = W4.OnAction, fontSize = if (compacto) 14.sp else 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -345,10 +374,11 @@ fun BotaoVidro(texto: String, icone: List<String>?, modifier: Modifier = Modifie
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun TituloSecao(texto: String) {
+private fun TituloSecao(texto: String, topo: androidx.compose.ui.unit.Dp = 32.dp) {
     Text(
-        texto, color = W4.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 12.dp),
+        // .section-title do site no celular: 18px, semibold, tracking-tight
+        texto, color = W4.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = topo, bottom = 16.dp),
     )
 }
 
@@ -360,10 +390,12 @@ private fun FileiraTmdb(f: Fileira, abrir: (TmdbCore.Item) -> Unit) {
     }
     val l = itens
     if (l != null && l.isEmpty()) return
-    TituloSecao(f.titulo)
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(if (f.top10) 4.dp else 10.dp)) {
+    // logo abaixo do banner o site deixa só o mt-2; as outras fileiras ficam mais espaçadas
+    TituloSecao(f.titulo, topo = if (f.top10) 8.dp else 32.dp)
+    // pôster de 130 com 10 de espaço e 16 de margem, como o MediaCarousel do site no celular
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(if (f.top10) 0.dp else 10.dp)) {
         if (l == null) {
-            items(6) { Box(Modifier.width(112.dp).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface)) }
+            items(6) { Box(Modifier.width(if (f.top10) 160.dp else 130.dp).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface)) }
         } else if (f.top10) {
             itemsIndexed(l, key = { _, it -> it.tipo + it.id }) { i, it -> Top10Card(i + 1, it) { abrir(it) } }
         } else {
@@ -373,7 +405,7 @@ private fun FileiraTmdb(f: Fileira, abrir: (TmdbCore.Item) -> Unit) {
 }
 
 @Composable
-private fun Poster(it: TmdbCore.Item, largura: androidx.compose.ui.unit.Dp = 112.dp, onClick: () -> Unit) {
+private fun Poster(it: TmdbCore.Item, largura: androidx.compose.ui.unit.Dp = 130.dp, onClick: () -> Unit) {
     Box(
         Modifier.width(largura).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface)
             .border(1.dp, Color.White.copy(alpha = 0.06f), W4.RadiusMd).clickable(onClick = onClick),
@@ -382,20 +414,33 @@ private fun Poster(it: TmdbCore.Item, largura: androidx.compose.ui.unit.Dp = 112
     }
 }
 
-/** Top 10: número grande vazado atrás do pôster, como o Top10Carousel do site. */
+/**
+ * Top 10 como o Top10Carousel do site no celular: pôster de 160 e, à esquerda, o número de 110 preenchido com
+ * degradê branco (50% → 6%), sem contorno, encostando no pôster. 52 de espaço antes (90 no 10) e 25 depois.
+ */
 @Composable
 private fun Top10Card(numero: Int, it: TmdbCore.Item, onClick: () -> Unit) {
-    Box(Modifier.width(if (numero == 10) 176.dp else 150.dp).height(168.dp)) {
+    val antes = if (numero >= 10) 90.dp else 52.dp
+    Box(Modifier.padding(start = antes, end = if (numero == 10) 0.dp else 25.dp, bottom = 10.dp).width(160.dp).aspectRatio(2f / 3f)) {
         Text(
             numero.toString(),
-            modifier = Modifier.align(Alignment.BottomStart).offset(y = 18.dp),
+            softWrap = false,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomStart)
+                .layout { medida, restricoes ->
+                    // ancorado pela direita: o fim do número fica 6 dp dentro do pôster e 10 dp abaixo dele
+                    val p = medida.measure(restricoes.copy(minWidth = 0, maxWidth = Int.MAX_VALUE))
+                    layout(0, 0) { p.place(-p.width + 6.dp.roundToPx(), -p.height + 10.dp.roundToPx()) }
+                },
             style = TextStyle(
-                fontFamily = W4.Inter, fontWeight = FontWeight.ExtraBold, fontSize = 128.sp, letterSpacing = (-8).sp,
-                color = W4.Bg, drawStyle = Stroke(width = 5f),
+                fontFamily = W4.Inter, fontWeight = FontWeight.ExtraBold, fontSize = 110.sp, lineHeight = 110.sp,
+                letterSpacing = if (numero >= 10) (-6).sp else (-2).sp,
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.5f), 0.5f to Color.White.copy(alpha = 0.25f), 1f to Color.White.copy(alpha = 0.06f),
+                ),
             ),
-            color = W4.TextMuted,
         )
-        Box(Modifier.align(Alignment.BottomEnd)) { Poster(it, 106.dp, onClick) }
+        Poster(it, 160.dp, onClick)
     }
 }
 

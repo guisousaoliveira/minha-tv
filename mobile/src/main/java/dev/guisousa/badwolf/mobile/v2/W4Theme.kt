@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.guisousa.badwolf.mobile.R
 
+/** Curva das animações do site (cubic-bezier(0.22, 1, 0.36, 1)), usada com 150/240/420 ms. */
+val W4Ease = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
 /**
  * Sistema visual do W4LLE (src/theme.js do site) para o app Beta: preto profundo em camadas, branco como cor de
  * ação, cyan só no ícone ativo da navegação e na linha de progresso, sem brilho colorido.
