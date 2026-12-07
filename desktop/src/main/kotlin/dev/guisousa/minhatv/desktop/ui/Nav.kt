@@ -18,6 +18,8 @@ sealed class Route {
     data class ShowDetails(val s: Show) : Route()
     /** Título do TMDB que não está no nosso catálogo (Detalhes só com o que o TMDB tiver). */
     data class Tmdb(val t: dev.guisousa.minhatv.core.TmdbCore.Item) : Route()
+    /** Página de um ator/diretor (dados do TMDB). */
+    data class Pessoa(val id: Long, val nome: String, val foto: String?) : Route()
     data class Category(val type: ContentType, val group: String?, val title: String) : Route()
     data object Player : Route()
 }
@@ -57,6 +59,7 @@ class Nav(val player: PlayerController) {
     fun openMovie(e: Entry) = push(Route.MovieDetails(e))
     fun openShow(s: Show) = push(Route.ShowDetails(s))
     fun openTmdb(t: dev.guisousa.minhatv.core.TmdbCore.Item) = push(Route.Tmdb(t))
+    fun openPessoa(id: Long, nome: String, foto: String?) = push(Route.Pessoa(id, nome, foto))
 
     /** Abre qualquer coisa: filme → detalhes, série → detalhes, canal/episódio → player. */
     fun open(item: Any) {

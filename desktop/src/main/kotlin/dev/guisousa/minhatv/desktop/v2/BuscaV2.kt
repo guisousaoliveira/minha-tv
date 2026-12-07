@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -147,6 +148,7 @@ private class EstadoBusca(
     val falhou: Boolean = false,
     val titulos: List<Resultado> = emptyList(),
     val canais: List<Entry> = emptyList(),
+    val pessoas: List<TmdbCore.Pessoa> = emptyList(),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -211,6 +213,7 @@ fun BuscaDesktop(onOpacidadeTopo: (Float) -> Unit) {
                     falhou = tm == null && tmdb.temChave && todos.isEmpty() && canais.isEmpty(),
                     titulos = todos,
                     canais = canais,
+                    pessoas = tm?.pessoas.orEmpty(),
                 )
             } catch (_: Exception) {
                 value = EstadoBusca(carregando = false, falhou = true)
@@ -347,6 +350,26 @@ fun BuscaDesktop(onOpacidadeTopo: (Float) -> Unit) {
                         ) {
                             itemsIndexed(estado.canais, key = { i, e -> "c:${e.url}:$i" }) { _, e ->
                                 CartaoCanal(e) { salvar(termo); nav.play(e) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // pessoas (atores/diretores) que o TMDB achou: clicar abre a tela da pessoa, como no celular
+            if (buscando && !estado.carregando && estado.pessoas.isNotEmpty()) {
+                item("pessoas") {
+                    Column(Modifier.padding(bottom = 36.dp)) {
+                        Text(
+                            "Pessoas", color = W4.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp,
+                            modifier = Modifier.padding(start = MARGEM_ESQ, end = MARGEM_DIR, bottom = 14.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            items(estado.pessoas, key = { it.id }) { p ->
+                                CartaoPessoaBusca(p) { salvar(termo); nav.openPessoa(p.id, p.nome, p.foto) }
                             }
                         }
                     }
@@ -572,6 +595,41 @@ internal fun MenuFiltro(rotulo: String, opcoes: List<String>, onEscolher: (Int) 
                     onClick = { aberto = false; onEscolher(i) },
                 )
             }
+        }
+    }
+}
+
+/** Foto redonda da pessoa com nome e obra mais conhecida; no hover ganha um anel branco. */
+@Composable
+private fun CartaoPessoaBusca(p: TmdbCore.Pessoa, onClick: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val emCima by hover.collectIsHoveredAsState()
+    Column(
+        Modifier.width(118.dp).hoverable(hover).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(104.dp).clip(CircleShape).background(W4.SurfaceRaised)
+                .border(if (emCima) 2.dp else 1.dp, if (emCima) Color.White else Color.White.copy(alpha = 0.06f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (p.foto != null) {
+                AsyncImage(TmdbCore.Companion.img(p.foto, "w185"), p.nome, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                LucideIcon(Lucide.User, W4.TextMuted, size = 32.dp, traco = 1.6f)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            p.nome, color = W4.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        )
+        if (p.papel.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                p.papel, color = W4.TextMuted, fontSize = 12.sp, lineHeight = 15.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            )
         }
     }
 }

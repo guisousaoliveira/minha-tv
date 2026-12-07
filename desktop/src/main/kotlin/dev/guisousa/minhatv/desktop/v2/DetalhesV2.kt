@@ -176,7 +176,7 @@ fun DetalhesFilmeDesktop(e: Entry, onOpacidadeTopo: (Float) -> Unit) {
                 if (pos != null && pos.dur > 0 && pos.pos > 0) LinhaProgresso(pos.pos, pos.dur)
             }
         }
-        secoesTmdb(d, abrir)
+        secoesTmdb(d, abrir) { p -> nav.openPessoa(p.id, p.nome, p.foto) }
         if (d == null && parecidos.isNotEmpty()) item("parecidos") {
             TituloSecaoDesktop("Mais como este", topo = 56.dp)
             LazyRow(contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -283,7 +283,7 @@ fun DetalhesSerieDesktop(s: Show, onOpacidadeTopo: (Float) -> Unit) {
                 onTocar = { nav.play(it) },
             )
         }
-        secoesTmdb(d, abrir)
+        secoesTmdb(d, abrir) { p -> nav.openPessoa(p.id, p.nome, p.foto) }
         if (d != null) item("info") { PainelDetalhes(d) }
     }
 }
@@ -360,7 +360,7 @@ fun DetalhesTmdbDesktop(t: TmdbCore.Item, onOpacidadeTopo: (Float) -> Unit) {
                 }
             }
         }
-        secoesTmdb(d, abrir)
+        secoesTmdb(d, abrir) { p -> nav.openPessoa(p.id, p.nome, p.foto) }
         if (d != null) item("info") { PainelDetalhes(d) }
     }
 }
@@ -419,7 +419,7 @@ private fun AvisoNavegador(onFechar: () -> Unit, onAbrir: () -> Unit) {
 }
 
 /** Abre no navegador padrão do Windows (é a pessoa quem escolhe usar o Brave como padrão). */
-private fun abrirNavegador(url: String) {
+internal fun abrirNavegador(url: String) {
     runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
 }
 
@@ -824,12 +824,12 @@ private fun CartaoEpisodio(
 // Seções do TMDB: elenco, trailers e recomendações
 // =====================================================================================================================
 
-private fun LazyListScope.secoesTmdb(d: TmdbCore.Detalhes?, abrir: (TmdbCore.Item) -> Unit) {
+private fun LazyListScope.secoesTmdb(d: TmdbCore.Detalhes?, abrir: (TmdbCore.Item) -> Unit, abrirPessoa: (TmdbCore.Pessoa) -> Unit) {
     d ?: return
     if (d.elenco.isNotEmpty()) item("elenco") {
         TituloSecaoDesktop("Elenco", topo = 56.dp)
         LazyRow(contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(d.elenco, key = { it.id }) { p -> CartaoPessoa(p) }
+            items(d.elenco, key = { it.id }) { p -> CartaoPessoa(p) { abrirPessoa(p) } }
         }
     }
     if (d.videos.isNotEmpty()) item("videos") {
@@ -847,9 +847,19 @@ private fun LazyListScope.secoesTmdb(d: TmdbCore.Detalhes?, abrir: (TmdbCore.Ite
 }
 
 @Composable
-private fun CartaoPessoa(p: TmdbCore.Pessoa) {
-    Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(104.dp).clip(CircleShape).background(W4.SurfaceRaised), contentAlignment = Alignment.Center) {
+private fun CartaoPessoa(p: TmdbCore.Pessoa, onClick: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val sob by hover.collectIsHoveredAsState()
+    Column(
+        Modifier.width(112.dp).hoverable(hover).pointerHoverIcon(PointerIcon.Hand)
+            .clickable(interactionSource = hover, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(104.dp).clip(CircleShape).background(W4.SurfaceRaised)
+                .border(2.dp, if (sob) Color.White.copy(alpha = 0.7f) else Color.Transparent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             if (p.foto != null) {
                 AsyncImage(img(p.foto, "w185"), p.nome, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
