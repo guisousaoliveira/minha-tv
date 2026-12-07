@@ -61,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -198,7 +199,8 @@ private fun HeroDesktop(itens: List<TmdbCore.Item>, abrir: (TmdbCore.Item) -> Un
         1f, 1.07f, infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Reverse), label = "ken",
     )
 
-    Box(Modifier.fillMaxWidth().height(650.dp).background(W4.Bg)) {
+    // clipToBounds: o zoom lento (Ken Burns) aumenta a imagem e, sem o corte, ela vazava por baixo do degradê
+    Box(Modifier.fillMaxWidth().height(650.dp).clipToBounds().background(W4.Bg)) {
         AnimatedContent(
             targetState = atual,
             transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(700)) },
@@ -431,7 +433,7 @@ internal fun FileiraTmdbDesktop(f: FileiraDesktop, abrir: (TmdbCore.Item) -> Uni
             androidx.compose.animation.AnimatedVisibility(
                 visible = sobRow && podeEsq,
                 enter = fadeIn(tween(180)), exit = fadeOut(tween(180)),
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = 68.dp),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = MARGEM_ESQ + 8.dp), // fora da barra lateral
             ) {
                 BotaoIconeVidro(Lucide.ChevronLeft, "Rolar para a esquerda", size = 42.dp) {
                     scope.launch { rowState.animateScrollToItem((rowState.firstVisibleItemIndex - 4).coerceAtLeast(0)) }

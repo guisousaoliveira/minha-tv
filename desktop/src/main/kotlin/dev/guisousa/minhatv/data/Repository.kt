@@ -658,6 +658,7 @@ object Repository {
     /** Filmes/episódios começados e ainda não terminados (para a fileira Continue Assistindo). */
     fun continueWatching(): List<Entry> {
         val u = UserLibrary.state.value
-        return u.recentesVod.filter { (u.progresso[it.url]?.pos ?: 0L) > 0L }
+        // uma capa por série: sem isso cada episódio começado aparecia repetido (recentesVod já vem do mais recente)
+        return u.recentesVod.filter { (u.progresso[it.url]?.pos ?: 0L) > 0L }.distinctBy { it.seriesName ?: it.url }
     }
 }

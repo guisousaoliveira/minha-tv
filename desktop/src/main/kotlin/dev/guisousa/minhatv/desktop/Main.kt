@@ -78,17 +78,17 @@ import dev.guisousa.minhatv.desktop.ui.Ic
 import dev.guisousa.minhatv.desktop.ui.IconBtn
 import dev.guisousa.minhatv.desktop.ui.LiveScreen
 import dev.guisousa.minhatv.desktop.ui.LocalNav
-import dev.guisousa.minhatv.desktop.ui.MovieDetails
 import dev.guisousa.minhatv.desktop.ui.MyListScreen
 import dev.guisousa.minhatv.desktop.ui.Nav
 import dev.guisousa.minhatv.desktop.ui.Palette
 import dev.guisousa.minhatv.desktop.ui.Route
 import dev.guisousa.minhatv.desktop.ui.SearchScreen
 import dev.guisousa.minhatv.desktop.ui.SettingsScreen
-import dev.guisousa.minhatv.desktop.ui.ShowDetails
 import dev.guisousa.minhatv.desktop.ui.Tab
 import dev.guisousa.minhatv.desktop.ui.VodScreen
 import dev.guisousa.minhatv.desktop.ui.rememberHover
+import dev.guisousa.minhatv.desktop.v2.DetalhesFilmeDesktop
+import dev.guisousa.minhatv.desktop.v2.DetalhesSerieDesktop
 import dev.guisousa.minhatv.desktop.v2.HomeV2
 import dev.guisousa.minhatv.desktop.v2.W4
 import dev.guisousa.minhatv.desktop.v2.W4Rail
@@ -226,15 +226,16 @@ private fun App(nav: Nav) {
                     if (top == Route.Player) {
                         PlayerScreen()
                     } else {
-                        val telaV2 = top == null && nav.tab == Tab.HOME
+                        // telas novas (W4LLE) ocupam a janela toda, com a barra lateral e o topo flutuando por cima
+                        val telaV2 = (top == null && nav.tab == Tab.HOME) || top is Route.MovieDetails || top is Route.ShowDetails
                         Box(
                             Modifier.fillMaxSize().then(
                                 if (telaV2) Modifier else Modifier.padding(start = 84.dp, top = 72.dp),
                             ),
                         ) {
                             when (top) {
-                                is Route.MovieDetails -> MovieDetails(top.e)
-                                is Route.ShowDetails -> ShowDetails(top.s)
+                                is Route.MovieDetails -> DetalhesFilmeDesktop(top.e, onOpacidadeTopo = { opacidadeTopo = it })
+                                is Route.ShowDetails -> DetalhesSerieDesktop(top.s, onOpacidadeTopo = { opacidadeTopo = it })
                                 is Route.Category -> CategoryScreen(top)
                                 else -> when (nav.tab) {
                                     Tab.HOME -> HomeV2(onOpacidadeTopo = { opacidadeTopo = it })
