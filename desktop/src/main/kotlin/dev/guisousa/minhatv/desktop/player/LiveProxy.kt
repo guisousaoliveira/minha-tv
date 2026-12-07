@@ -11,24 +11,64 @@ import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Ao vivo em HLS: o servidor redireciona o link do canal (.m3u8) para um endereço com senha
- * temporária. O VLC guardava esse endereço e pedia a lista de pedaços de novo nele: dava erro
- * depois de alguns segundos e o canal parava (era o mesmo problema que a TV tinha).
+ * temporária e cada atualização na origem pode levar 2–5 segundos.
  *
- * Aqui o VLC pede a lista a um servidorzinho local, que a cada atualização volta no link ORIGINAL
- * do canal, recebe um endereço novo e válido e devolve a lista com os pedaços em endereço completo.
- * Os pedaços (.ts) o VLC baixa direto do servidor.
+ * Se o VLC esperar esses 3 segundos toda vez que atualiza a lista, o relógio interno dele atrasa
+ * em relação aos pedaços do canal até travar ou achar que a transmissão terminou (~60s).
+ *
+ * Aqui o proxy mantém a lista de cada canal ativo atualizada em segundo plano (reaproveitando o
+ * servidor final quando válido e voltando ao link original quando o token expira) e responde ao
+ * VLC na hora (< 1 ms). Os pedaços (.ts) o VLC baixa direto do servidor.
  */
 object LiveProxy {
-    private class Canal(val url: String, val ua: String, val referrer: String?)
+    private class ListaCache(val alvoOriginal: String) {
+        @Volatile var bytes: ByteArray? = null
+        @Volatile var contentType: String = "application/vnd.apple.mpegurl"
+        @Volatile var ultimaUrl: String = alvoOriginal
+        @Volatile var ultimaAtualizacao: Long = 0L
+        @Volatile var ultimoAcesso: Long = System.currentTimeMillis()
+        @Volatile var ultimoCodigoErro: Int = 502
+        @Volatile var intervaloMs: Long = 3_500L
+        @Volatile var ultimoSeq: String? = null
+        @Volatile var seqRepetido: Int = 0
+        @Volatile var encerrada: Boolean = false
+        @Volatile var tarefa: ScheduledFuture<*>? = null
+        val atualizando = AtomicBoolean(false)
+        val primeiraVez = CountDownLatch(1)
+
+        fun cancelar() {
+            encerrada = true
+            tarefa?.cancel(false)
+            tarefa = null
+            primeiraVez.countDown()
+        }
+    }
+
+    private class Canal(val id: Int, val url: String, val ua: String, val referrer: String?) {
+        val listas = ConcurrentHashMap<String, ListaCache>()
+        fun encerrar() {
+            listas.values.forEach { it.cancelar() }
+            listas.clear()
+        }
+    }
 
     private val canais = ConcurrentHashMap<Int, Canal>()
     private val proximo = AtomicInteger(1)
+
+    /** Tempo máximo sem o VLC pedir atualização antes de pausar o refresh em segundo plano. */
+    private const val INATIVIDADE_MS = 28_000L
+
+    /** Tempo máximo que servimos uma lista em cache se a origem falhar temporariamente. */
+    private const val VALIDADE_CACHE_MS = 30_000L
 
     private val http = OkHttpClient.Builder()
         .dns(dev.guisousa.minhatv.core.DohDns)
@@ -36,11 +76,20 @@ object LiveProxy {
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    private val agendador = Executors.newScheduledThreadPool(4) { r ->
+        Thread(r, "live-proxy-refresh").apply { isDaemon = true }
+    }
+
     private val server: HttpServer? by lazy {
         runCatching {
-            HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16).apply {
+            HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 32).apply {
                 executor = Executors.newCachedThreadPool { r -> Thread(r, "live-proxy").apply { isDaemon = true } }
-                createContext("/c/") { ex -> runCatching { atender(ex) }.onFailure { Log.w("proxy ao vivo", it); runCatching { ex.sendResponseHeaders(502, -1); ex.close() } } }
+                createContext("/c/") { ex ->
+                    runCatching { atender(ex) }.onFailure {
+                        Log.w("proxy ao vivo", it)
+                        runCatching { ex.sendResponseHeaders(502, -1); ex.close() }
+                    }
+                }
                 start()
                 Log.i("proxy do ao vivo em 127.0.0.1:${address.port}")
             }
@@ -51,51 +100,158 @@ object LiveProxy {
     fun endereco(url: String, ua: String, referrer: String?): String {
         val s = server ?: return url
         val id = proximo.getAndIncrement()
-        canais[id] = Canal(url, ua, referrer)
-        // guarda só os últimos canais abertos
-        canais.keys.filter { it < id - 20 }.forEach { canais.remove(it) }
-        return "http://127.0.0.1:${s.address.port}/c/$id/lista.m3u8"
+        val canal = Canal(id, url, ua, referrer)
+        canais[id] = canal
+        // guarda só os últimos canais abertos e encerra os antigos
+        canais.keys.filter { it < id - 20 }.forEach { antigo ->
+            canais.remove(antigo)?.encerrar()
+        }
+        // já começa a buscar a 1ª lista em paralelo enquanto o VLC abre a conexão
+        val prefixo = "/c/$id"
+        val cache = canal.listas.computeIfAbsent("root") { ListaCache(url) }
+        dispararAtualizacao(canal, cache, prefixo, s.address.port, agendarProximo = true)
+        return "http://127.0.0.1:${s.address.port}$prefixo/lista.m3u8"
+    }
+
+    /** Para a atualização em segundo plano de um canal que não está mais tocando. */
+    fun fechar(localUrl: String?) {
+        val u = localUrl ?: return
+        val m = Regex("/c/([0-9]+)/").find(u) ?: return
+        val id = m.groupValues[1].toIntOrNull() ?: return
+        canais.remove(id)?.encerrar()
     }
 
     private fun atender(ex: HttpExchange) {
         // /c/<id>/lista.m3u8  ou  /c/<id>/sub.m3u8?u=<link>
         val partes = ex.requestURI.path.trim('/').split('/')
-        val canal = partes.getOrNull(1)?.toIntOrNull()?.let { canais[it] }
+        val id = partes.getOrNull(1)?.toIntOrNull()
+        val canal = id?.let { canais[it] }
         if (canal == null) { ex.sendResponseHeaders(404, -1); ex.close(); return }
-        val alvo = if (partes.getOrNull(2) == "sub.m3u8") {
-            ex.requestURI.rawQuery?.split('&')?.firstOrNull { it.startsWith("u=") }?.let { URLDecoder.decode(it.substring(2), "UTF-8") }
+
+        val ehSub = partes.getOrNull(2) == "sub.m3u8"
+        val alvo = if (ehSub) {
+            ex.requestURI.rawQuery?.split('&')?.firstOrNull { it.startsWith("u=") }
+                ?.let { URLDecoder.decode(it.substring(2), "UTF-8") }
         } else canal.url
         if (alvo == null) { ex.sendResponseHeaders(400, -1); ex.close(); return }
 
+        val chave = if (ehSub) "sub:$alvo" else "root"
+        val prefixo = "/c/${canal.id}"
+        val porta = server?.address?.port ?: 0
+        val cache = canal.listas.computeIfAbsent(chave) { ListaCache(alvo) }
+        cache.ultimoAcesso = System.currentTimeMillis()
+
+        // primeira chamada: espera o prefetch em andamento (ou dispara agora)
+        if (cache.bytes == null) {
+            dispararAtualizacao(canal, cache, prefixo, porta, agendarProximo = true)
+            cache.primeiraVez.await(16, TimeUnit.SECONDS)
+        } else if (cache.tarefa == null || cache.tarefa?.isDone == true) {
+            // canal voltou a ser pedido depois de pausa: retoma o ciclo em segundo plano
+            reagendar(canal, cache, prefixo, porta, 0L)
+        }
+
+        val agora = System.currentTimeMillis()
+        val saida = cache.bytes
+        if (saida != null && agora - cache.ultimaAtualizacao <= VALIDADE_CACHE_MS) {
+            ex.responseHeaders.add("Content-Type", cache.contentType)
+            ex.responseHeaders.add("Cache-Control", "no-cache")
+            ex.sendResponseHeaders(200, saida.size.toLong())
+            ex.responseBody.use { it.write(saida) }
+        } else {
+            ex.sendResponseHeaders(cache.ultimoCodigoErro, -1)
+            ex.close()
+        }
+    }
+
+    private fun dispararAtualizacao(canal: Canal, cache: ListaCache, prefixo: String, porta: Int, agendarProximo: Boolean) {
+        if (cache.encerrada) return
+        if (!cache.atualizando.compareAndSet(false, true)) return
+        agendador.execute {
+            try {
+                buscarUmaVez(canal, cache, prefixo, porta)
+            } finally {
+                cache.primeiraVez.countDown()
+                cache.atualizando.set(false)
+                if (agendarProximo && !cache.encerrada) {
+                    val ocioso = System.currentTimeMillis() - cache.ultimoAcesso
+                    if (ocioso < INATIVIDADE_MS && canais[canal.id] === canal) {
+                        reagendar(canal, cache, prefixo, porta, cache.intervaloMs)
+                    } else {
+                        cache.tarefa = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun reagendar(canal: Canal, cache: ListaCache, prefixo: String, porta: Int, atrasoMs: Long) {
+        if (cache.encerrada || canais[canal.id] !== canal) return
+        cache.tarefa?.cancel(false)
+        cache.tarefa = agendador.schedule(
+            { dispararAtualizacao(canal, cache, prefixo, porta, agendarProximo = true) },
+            atrasoMs,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun buscarUmaVez(canal: Canal, cache: ListaCache, prefixo: String, porta: Int) {
         fun pedir(u: String) = Request.Builder().url(u)
             .header("User-Agent", canal.ua).header("Accept", "*/*")
             .apply { canal.referrer?.let { header("Referer", it) } }
             .build()
 
-        var resp = http.newCall(pedir(alvo)).execute()
-        // sub-playlist com token expirado (403/404/410): volta ao link original do canal para renovar
-        if (alvo != canal.url && resp.code in setOf(401, 403, 404, 410)) {
-            resp.close()
-            resp = http.newCall(pedir(canal.url)).execute()
+        fun executar(u: String) = runCatching { http.newCall(pedir(u)).execute() }.getOrNull()
+
+        // tenta primeiro a URL final resolvida (evita o atraso do redirecionamento); se expirar ou falhar, volta ao link original
+        val primeiraUrl = cache.ultimaUrl
+        var resp = executar(primeiraUrl)
+        val precisaRenovar = resp == null || (!resp.isSuccessful && resp.code in setOf(401, 403, 404, 410))
+        if (precisaRenovar && primeiraUrl != canal.url) {
+            resp?.close()
+            resp = executar(canal.url)
+        }
+        if (resp == null) {
+            cache.ultimoCodigoErro = 502
+            return
         }
         resp.use { r ->
             val corpo = r.body?.bytes() ?: ByteArray(0)
             if (!r.isSuccessful) {
-                Log.w("proxy ao vivo: HTTP ${r.code} em $alvo")
-                ex.sendResponseHeaders(r.code, -1); ex.close(); return
+                Log.w("proxy ao vivo: HTTP ${r.code} em ${r.request.url}")
+                cache.ultimoCodigoErro = r.code
+                return
             }
             val texto = String(corpo, Charsets.UTF_8)
-            val saida = if (texto.trimStart().startsWith("#EXTM3U")) {
-                reescrever(texto, r.request.url.toString(), ex.requestURI.path.split('/').take(3).joinToString("/"))
-                    .toByteArray(Charsets.UTF_8)
+            val ehM3u = texto.trimStart().startsWith("#EXTM3U")
+            val saida = if (ehM3u) {
+                reescrever(texto, r.request.url.toString(), prefixo, porta).toByteArray(Charsets.UTF_8)
             } else corpo
-            ex.responseHeaders.add("Content-Type", r.header("Content-Type") ?: "application/vnd.apple.mpegurl")
-            ex.responseHeaders.add("Cache-Control", "no-cache")
-            ex.sendResponseHeaders(200, saida.size.toLong())
-            ex.responseBody.use { it.write(saida) }
+            cache.bytes = saida
+            cache.contentType = r.header("Content-Type") ?: "application/vnd.apple.mpegurl"
+            val seq = mediaSeqRegex.find(texto)?.groupValues?.get(1)
+            if (seq != null && seq == cache.ultimoSeq) {
+                cache.seqRepetido++
+            } else {
+                cache.ultimoSeq = seq
+                cache.seqRepetido = 0
+            }
+            // se a sequência travou várias vezes seguidas no servidor final, volta ao link original na próxima
+            cache.ultimaUrl = if (cache.seqRepetido >= 4) canal.url else r.request.url.toString()
+            cache.ultimaAtualizacao = System.currentTimeMillis()
+            // ajusta a frequência conforme a duração dos pedaços (ex: 10s -> atualiza a cada 3,5s; 4s -> a cada 2s)
+            val target = targetDurationRegex.find(texto)?.groupValues?.get(1)?.toLongOrNull()
+            if (target != null && target > 0) {
+                cache.intervaloMs = (target * 350L).coerceIn(1_500L, 4_000L)
+            }
+            // master playlist não muda: não precisa ficar atualizando em segundo plano
+            if (ehM3u && texto.contains("#EXT-X-STREAM-INF") && !texto.contains("#EXTINF")) {
+                cache.intervaloMs = 20_000L
+            }
         }
     }
 
+    private val targetDurationRegex = Regex("#EXT-X-TARGETDURATION:([0-9]+)")
+    private val mediaSeqRegex = Regex("#EXT-X-MEDIA-SEQUENCE:([0-9]+)")
     private val uriAttr = Regex("""URI="([^"]+)"""")
 
     /** Deixa todo endereço da lista completo; sub-listas (.m3u8) também passam pelo proxy. */

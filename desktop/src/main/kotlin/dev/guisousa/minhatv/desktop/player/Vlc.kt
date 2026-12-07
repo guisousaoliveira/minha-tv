@@ -63,8 +63,9 @@ private interface CLib : Library {
 /**
  * Recebe os quadros do VLC (BGRA) e guarda em dois Bitmaps do Skia (um sendo escrito, outro na tela).
  * Assim o vídeo é desenhado pelo próprio Compose e os controles ficam por cima.
+ * Em mosaico (vários canais ao mesmo tempo), [maxWidth] reduz a resolução para economizar CPU/memória.
  */
-class VideoFrames(private val onFrame: () -> Unit) {
+class VideoFrames(private val maxWidth: Int = 1920, private val onFrame: () -> Unit) {
     @Volatile var front: Bitmap? = null
         private set
     @Volatile var width = 0
@@ -79,10 +80,10 @@ class VideoFrames(private val onFrame: () -> Unit) {
 
     val formatCallback = object : BufferFormatCallback {
         override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat {
-            // limita a 1920 de largura: menos memória e cópia por quadro (o VLC reduz sozinho)
+            // limita a largura máxima: menos memória e cópia por quadro (o VLC reduz sozinho)
             var w = sourceWidth.coerceAtLeast(2)
             var h = sourceHeight.coerceAtLeast(2)
-            if (w > 1920) { h = (h * 1920L / w).toInt(); w = 1920 }
+            if (w > maxWidth) { h = (h * maxWidth.toLong() / w).toInt(); w = maxWidth }
             w = w and 1.inv(); h = h and 1.inv()
             synchronized(lock) {
                 val info = ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)

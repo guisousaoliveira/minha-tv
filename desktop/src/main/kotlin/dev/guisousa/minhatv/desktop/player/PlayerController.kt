@@ -54,7 +54,11 @@ fun hlsVariant(url: String): String? {
  * Estado do player e a lógica de tentar as fontes uma a uma (mesma ideia do app da TV):
  * sem imagem depois de um tempo ou erro → próxima fonte; ao vivo que acabou → reabre.
  */
-class PlayerController {
+class PlayerController(
+    maxWidth: Int = 1920,
+    private val salvarHistorico: Boolean = true,
+    iniciarMudo: Boolean = false,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
 
     var item by mutableStateOf<Entry?>(null); private set
@@ -69,14 +73,14 @@ class PlayerController {
     var error by mutableStateOf<String?>(null); private set
     var frameTick by mutableLongStateOf(0L); private set
     var volume by mutableStateOf(Settings.value.volume); private set
-    var muted by mutableStateOf(false); private set
+    var muted by mutableStateOf(iniciarMudo); private set
     /** Posição em que retomou (para o botão "Do início"). */
     var resumedFrom by mutableLongStateOf(0L); private set
     var nextEpisode by mutableStateOf<Entry?>(null); private set
 
     val live get() = item?.type == ContentType.LIVE
 
-    val frames = VideoFrames { scope.launch { frameTick++ } }
+    val frames = VideoFrames(maxWidth) { scope.launch { frameTick++ } }
     private var attempt: Job? = null
     private var watchdog: Job? = null
     private var saver: Job? = null
@@ -87,6 +91,7 @@ class PlayerController {
     private var variants: List<String> = emptyList()
     private var variantIndex = 0
     private var currentUrl: String? = null
+    private var currentProxyUrl: String? = null
     private var gotFrame = false
     private var playedOnce = false
     private var liveRetries = 0
@@ -143,8 +148,10 @@ class PlayerController {
         nextEpisode = null
         liveRetries = 0
         Repository.playbackActive = true
-        UserLibrary.adicionarRecente(e)
-        if (e.type == ContentType.LIVE) Settings.edit { it.copy(ultimoCanal = e.url) }
+        if (salvarHistorico) {
+            UserLibrary.adicionarRecente(e)
+            if (e.type == ContentType.LIVE) Settings.edit { it.copy(ultimoCanal = e.url) }
+        }
         scope.launch {
             val list = runCatching { withContext(Dispatchers.IO) { Repository.sources(e) } }.getOrDefault(emptyList())
             if (item !== e) return@launch
@@ -217,8 +224,14 @@ class PlayerController {
         attempt?.cancel()
         watchdog?.cancel()
         val myUrl = url
-        // HLS ao vivo passa pelo proxy local, que atualiza a lista sempre pelo link original
-        val playUrl = if (live && isHls(url)) LiveProxy.endereco(url, src.userAgent ?: SAFARI_UA, src.referrer) else url
+        // HLS ao vivo passa pelo proxy local, que mantém a lista atualizada em segundo plano sem travar o VLC
+        LiveProxy.fechar(currentProxyUrl)
+        val playUrl = if (live && isHls(url)) {
+            LiveProxy.endereco(url, src.userAgent ?: SAFARI_UA, src.referrer).also { currentProxyUrl = it }
+        } else {
+            currentProxyUrl = null
+            url
+        }
         p.submit { p.media().play(playUrl, *opts.toTypedArray()) }
         attempt = scope.launch {
             delay(if (live) 12_000 else 25_000)
@@ -322,7 +335,11 @@ class PlayerController {
         mp?.audio()?.isMute = false
         Settings.edit { it.copy(volume = volume) }
     }
-    fun toggleMute() { muted = !muted; mp?.audio()?.isMute = muted }
+    fun toggleMute() = definirMudo(!muted)
+    fun definirMudo(m: Boolean) {
+        muted = m
+        mp?.let { p -> p.submit { runCatching { p.audio().isMute = m } } }
+    }
 
     /**
      * Reaplica volume e mudo quando o vídeo começa. Antes disso o VLC ignora o volume, e o Windows guarda
@@ -368,8 +385,10 @@ class PlayerController {
         watchdog?.cancel()
         item = null
         currentUrl = null
+        LiveProxy.fechar(currentProxyUrl)
+        currentProxyUrl = null
         playing = false
-        Repository.playbackActive = false
+        if (salvarHistorico) Repository.playbackActive = false
         mp?.let { p -> p.submit { p.controls().stop() } }
         frames.clear()
     }

@@ -257,9 +257,12 @@ private fun App(nav: Nav) {
                                 }
                             }
                         }
-                        // barra lateral expansível e topo flutuante (estilo W4LLE PC)
-                        W4Rail(nav, Modifier.align(Alignment.CenterStart))
-                        W4TopBar(nav, if (telaV2) opacidadeTopo else 1f, Modifier.align(Alignment.TopCenter))
+                        // barra lateral expansível e topo flutuante (estilo W4LLE PC); o Ao vivo tem painel próprio igual ao site
+                        val telaAoVivo = top == null && nav.tab == Tab.LIVE
+                        if (!telaAoVivo) {
+                            W4Rail(nav, Modifier.align(Alignment.CenterStart))
+                            W4TopBar(nav, if (telaV2) opacidadeTopo else 1f, Modifier.align(Alignment.TopCenter))
+                        }
                     }
                     nav.authModalTab?.let { tab ->
                         AuthModal(initialTab = tab, onDismiss = { nav.closeAuth() })

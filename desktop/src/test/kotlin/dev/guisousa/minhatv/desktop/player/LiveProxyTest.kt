@@ -23,19 +23,58 @@ class LiveProxyTest {
                 val ok = synchronized(usados) { usados.add(p) }
                 if (!ok) { ex.sendResponseHeaders(404, -1); ex.close(); return@createContext }
                 val tok = p.split('/')[1]
-                val b = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n/hls/$tok/10.ts\n#EXTINF:4,\nseg11.ts\n".toByteArray()
+                val b = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n/hls/$tok/10.ts\n#EXTINF:1,\nseg11.ts\n".toByteArray()
                 ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
             }
             start()
         }
         val base = "http://127.0.0.1:${origem.address.port}"
         val local = LiveProxy.endereco("$base/live/u/s/1.m3u8", SAFARI_UA, null)
-        repeat(3) { i ->
-            val txt = URI(local).toURL().readText()
-            assertTrue(txt.contains("$base/hls/tok${i + 1}/10.ts"), txt)
-            assertTrue(txt.contains("$base/tok${i + 1}/seg11.ts"), txt)
+        try {
+            val txt1 = URI(local).toURL().readText()
+            assertTrue(txt1.contains("$base/hls/tok1/10.ts"), txt1)
+            assertTrue(txt1.contains("$base/tok1/seg11.ts"), txt1)
+            // espera o ciclo em segundo plano renovar o token (ao tentar tok1 de novo dá 404 e volta no link original)
+            var txt2 = txt1
+            val limite = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < limite && txt2.contains("/tok1/")) {
+                Thread.sleep(150)
+                txt2 = URI(local).toURL().readText()
+            }
+            assertTrue(txt2.contains("$base/hls/tok2/10.ts") || txt2.contains("$base/hls/tok3/10.ts"), txt2)
+        } finally {
+            LiveProxy.fechar(local)
+            origem.stop(0)
         }
-        origem.stop(0)
+    }
+
+    /** Origem lenta (600ms): depois da primeira carga, o VLC recebe a lista do cache quase instantaneamente. */
+    @Test fun respostaInstantaneaComOrigemLenta() {
+        val seq = AtomicInteger(100)
+        val origem = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/live/lento.m3u8") { ex ->
+                Thread.sleep(600)
+                val s = seq.incrementAndGet()
+                val b = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:$s\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg_$s.ts\n".toByteArray()
+                ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
+            }
+            start()
+        }
+        val base = "http://127.0.0.1:${origem.address.port}"
+        val local = LiveProxy.endereco("$base/live/lento.m3u8", SAFARI_UA, null)
+        try {
+            val primeira = URI(local).toURL().readText()
+            assertTrue(primeira.contains("seg_101.ts"), primeira)
+            // segunda chamada precisa sair do cache sem bloquear nos 600ms da origem
+            val t0 = System.currentTimeMillis()
+            val segunda = URI(local).toURL().readText()
+            val dt = System.currentTimeMillis() - t0
+            assertTrue(segunda.contains("#EXTM3U"), segunda)
+            assertTrue(dt < 200, "esperava resposta do cache em <200ms, levou ${dt}ms")
+        } finally {
+            LiveProxy.fechar(local)
+            origem.stop(0)
+        }
     }
 
     @Test fun subListaPassaPeloProxy() {
