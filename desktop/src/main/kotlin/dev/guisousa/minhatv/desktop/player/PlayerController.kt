@@ -51,6 +51,17 @@ fun hlsVariant(url: String): String? {
 }
 
 /**
+ * Detecta quando um filme ou episódio terminou cedo demais (ex.: aviso de manutenção de 10s do servidor
+ * ou queda de conexão no meio), para tentar outra fonte em vez de marcar como visto e pular pro próximo.
+ */
+internal fun fimPrematuroVod(duracaoMs: Long, posicaoMs: Long): String? = when {
+    duracaoMs in 1..60_000L -> "vídeo curto demais (${duracaoMs / 1000}s — possível manutenção)"
+    duracaoMs <= 0L && posicaoMs < 60_000L -> "vídeo terminou cedo demais"
+    duracaoMs > 120_000L && posicaoMs in 1 until (duracaoMs - 30_000L) -> "vídeo interrompido antes do fim"
+    else -> null
+}
+
+/**
  * Estado do player e a lógica de tentar as fontes uma a uma (mesma ideia do app da TV):
  * sem imagem depois de um tempo ou erro → próxima fonte; ao vivo que acabou → reabre.
  */
@@ -99,6 +110,8 @@ class PlayerController(
     private var currentProxyUrl: String? = null
     private var gotFrame = false
     private var playedOnce = false
+    private var somAplicado = false
+    @Volatile private var pausadoPeloUsuario = false
     private var liveRetries = 0
 
     var onFinished: (() -> Unit)? = null
@@ -118,7 +131,12 @@ class PlayerController(
         p.videoSurface().set(f.videoSurfaces().newVideoSurface(frames.formatCallback, frames.renderCallback, true))
         p.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) = ui {
-                playing = true; buffering = false; aplicarSom()
+                playing = true; buffering = false
+                // só aplica volume/faixa uma vez por mídia aberta (evita travadinha no som ao despausar)
+                if (!somAplicado) {
+                    somAplicado = true
+                    aplicarSom()
+                }
                 if (!live && rate != 1f) mediaPlayer.submit { runCatching { mediaPlayer.controls().setRate(rate) } }
             }
             override fun paused(mediaPlayer: MediaPlayer) = ui { playing = false }
@@ -126,7 +144,13 @@ class PlayerController(
             override fun finished(mediaPlayer: MediaPlayer) = ui { onEnd() }
             override fun error(mediaPlayer: MediaPlayer) = ui { onError("erro do VLC") }
             override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) = ui { time = newTime }
-            override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) = ui { length = newLength }
+            override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) = ui {
+                length = newLength
+                // aviso de manutenção do servidor (ex.: vídeo de 10s no lugar do filme/episódio): pula logo pra próxima fonte
+                if (!live && newLength in 1..45_000L && (variantIndex + 1 < variants.size || sourceIndex + 1 < sources.size)) {
+                    onError("vídeo curto demais (${newLength / 1000}s — possível manutenção)")
+                }
+            }
             override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) = ui { buffering = newCache < 100f }
             override fun videoOutput(mediaPlayer: MediaPlayer, newCount: Int) = ui { if (newCount > 0) onFirstFrame() }
         })
@@ -226,7 +250,10 @@ class PlayerController(
         gotFrame = false
         hasVideo = false
         buffering = true
+        somAplicado = false
+        pausadoPeloUsuario = false
         length = 0
+        time = 0L
         frames.clear()
         status = if (sources.size > 1) "Abrindo fonte ${sourceIndex + 1} de ${sources.size}…" else "Abrindo…"
         val opts = buildList {
@@ -264,8 +291,8 @@ class PlayerController(
         liveRetries = 0
         attempt?.cancel()
         aplicarSom()
-        // o som do VLC às vezes só fica pronto um pouco depois da imagem
-        scope.launch { delay(1500); aplicarSom() }
+        // o som do VLC às vezes só fica pronto um pouco depois da imagem (não mexe se a pessoa já pausou)
+        scope.launch { delay(1500); if (!pausadoPeloUsuario) aplicarSom() }
         if (live) {
             val myUrl = currentUrl
             watchdog?.cancel()
@@ -314,7 +341,12 @@ class PlayerController(
         }
         if (variantIndex + 1 < variants.size) { variantIndex++; start(src, 0); return }
         SourceHealth.markFailed(src.url)
-        if (sourceIndex + 1 < sources.size) playSource(sourceIndex + 1, if (live) 0 else time) else giveUp()
+        val retomarEm = when {
+            live -> 0L
+            length in 1..60_000L -> resumedFrom // não usa o tempo de um vídeo curto de manutenção
+            else -> time
+        }
+        if (sourceIndex + 1 < sources.size) playSource(sourceIndex + 1, retomarEm) else giveUp()
     }
 
     private fun giveUp() {
@@ -327,6 +359,8 @@ class PlayerController(
         if (live) { onError("transmissão terminou"); return }
         // servidor devolveu página em vez de vídeo (ou caiu antes da 1ª imagem): é erro, não fim
         if (!gotFrame) { onError("terminou sem imagem"); return }
+        // vídeo curto de manutenção (ex.: 10s) ou queda no meio do episódio: não marca visto nem pula pro próximo
+        fimPrematuroVod(length, time)?.let { motivo -> onError(motivo); return }
         if (length > 0) UserLibrary.salvarPosicao(e.url, length, length)
         val next = nextEpisode
         if (next != null && Settings.value.proximoEpisodio) {
@@ -354,7 +388,30 @@ class PlayerController(
     fun retry() { if (sources.isEmpty()) item?.let { open(it) } else playSource(0, if (live) 0 else time) }
     fun nextSource() { if (sources.size > 1) playSource((sourceIndex + 1) % sources.size) }
 
-    fun togglePause() { mp?.let { p -> p.submit { if (p.status().isPlaying) p.controls().pause() else p.controls().play() } } }
+    fun togglePause() {
+        val p = mp ?: return
+        val querPausar = playing
+        pausadoPeloUsuario = querPausar
+        if (querPausar) {
+            // corta o som na hora antes de pausar: o buffer do WASAPI no Windows continuava saindo por ~100ms
+            playing = false
+            p.submit {
+                runCatching { p.audio().isMute = true }
+                p.controls().setPause(true)
+            }
+        } else {
+            playing = true
+            val querMudo = muted
+            p.submit {
+                p.controls().setPause(false)
+                // espera a retomada do WASAPI estabilizar antes de reabrir o som (evita estalo/travadinha)
+                if (!querMudo) {
+                    runCatching { Thread.sleep(35) }
+                    if (!pausadoPeloUsuario) runCatching { p.audio().isMute = false }
+                }
+            }
+        }
+    }
     fun seekTo(ms: Long) {
         if (live) return
         val t = ms.coerceIn(0, (length - 1000).coerceAtLeast(0))
@@ -409,6 +466,8 @@ class PlayerController(
     fun saveProgress() {
         val e = item ?: return
         if (e.type == ContentType.LIVE || !gotFrame) return
+        // não salva posição de vídeo curto de manutenção/erro
+        if (length in 1..60_000L) return
         if (time > 0 && length > 0) UserLibrary.salvarPosicao(e.url, time, length)
     }
 
