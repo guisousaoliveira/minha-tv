@@ -508,7 +508,7 @@ private fun PosterCatalogo(r: Resultado.Catalogo, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ChipBusca(texto: String, ativo: Boolean, onClick: () -> Unit) {
+internal fun ChipBusca(texto: String, ativo: Boolean, onClick: () -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val sob by hover.collectIsHoveredAsState()
     Box(
@@ -548,7 +548,7 @@ private fun ChipRecente(texto: String, onClick: () -> Unit, onRemover: () -> Uni
 
 /** Menu de filtro em pílula (o <Select> da FilterSortBar do site). */
 @Composable
-private fun MenuFiltro(rotulo: String, opcoes: List<String>, onEscolher: (Int) -> Unit) {
+internal fun MenuFiltro(rotulo: String, opcoes: List<String>, onEscolher: (Int) -> Unit) {
     var aberto by remember { mutableStateOf(false) }
     val hover = remember { MutableInteractionSource() }
     val sob by hover.collectIsHoveredAsState()
@@ -577,7 +577,7 @@ private fun MenuFiltro(rotulo: String, opcoes: List<String>, onEscolher: (Int) -
 }
 
 @Composable
-private fun CartaoCanal(e: Entry, onClick: () -> Unit) {
+internal fun CartaoCanal(e: Entry, onClick: () -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val sob by hover.collectIsHoveredAsState()
     Column(
