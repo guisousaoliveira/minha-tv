@@ -82,7 +82,7 @@ import dev.guisousa.minhatv.desktop.ui.MyListScreen
 import dev.guisousa.minhatv.desktop.ui.Nav
 import dev.guisousa.minhatv.desktop.ui.Palette
 import dev.guisousa.minhatv.desktop.ui.Route
-import dev.guisousa.minhatv.desktop.ui.SearchScreen
+
 import dev.guisousa.minhatv.desktop.ui.SettingsScreen
 import dev.guisousa.minhatv.desktop.ui.Tab
 import dev.guisousa.minhatv.desktop.ui.VodScreen
@@ -228,7 +228,7 @@ private fun App(nav: Nav) {
                         PlayerScreen()
                     } else {
                         // telas novas (W4LLE) ocupam a janela toda, com a barra lateral e o topo flutuando por cima
-                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS)) || top is Route.MovieDetails || top is Route.ShowDetails || top is Route.Tmdb
+                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS || nav.tab == Tab.SEARCH)) || top is Route.MovieDetails || top is Route.ShowDetails || top is Route.Tmdb
                         Box(
                             Modifier.fillMaxSize().then(
                                 if (telaV2) Modifier else Modifier.padding(start = 84.dp, top = 72.dp),
@@ -245,7 +245,7 @@ private fun App(nav: Nav) {
                                     Tab.MOVIES -> CatalogoDesktop(serie = false, onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.SHOWS -> CatalogoDesktop(serie = true, onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.MYLIST -> MyListScreen()
-                                    Tab.SEARCH -> SearchScreen()
+                                    Tab.SEARCH -> dev.guisousa.minhatv.desktop.v2.BuscaDesktop(onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.SETTINGS -> SettingsScreen()
                                 }
                             }

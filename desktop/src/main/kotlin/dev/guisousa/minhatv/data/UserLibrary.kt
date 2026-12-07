@@ -140,6 +140,9 @@ object UserLibrary {
 
     fun limparBuscas() = edit { it.copy(buscas = emptyList()) }
 
+    /** Tira uma busca só da lista de recentes (o "x" de cada chip, como no site). */
+    fun removerBusca(q: String) = edit { d -> d.copy(buscas = d.buscas.filterNot { it == q }) }
+
     // ---- Versão por título ----
 
     fun versao(titulo: String): String? = _state.value.versaoPorTitulo[titulo]
