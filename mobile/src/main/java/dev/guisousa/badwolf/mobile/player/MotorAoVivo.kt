@@ -422,7 +422,10 @@ object MotorAoVivo {
         usandoHls = hls != null
         val url = hls ?: src.url
         val caminho = url.lowercase().substringBefore('?')
-        val base = DefaultDataSource.Factory(app ?: return, StableRedirectDataSource.Factory(http))
+        // .ts direto: costura os pacotes que o servidor manda numa transmissão só (ver CosturaTs)
+        val ehTs = hls == null && !caminho.endsWith(".m3u8") && !caminho.endsWith(".m3u") && !caminho.endsWith(".mpd")
+        val rede = StableRedirectDataSource.Factory(http)
+        val base = DefaultDataSource.Factory(app ?: return, if (ehTs) CosturaTs.Factory(rede) else rede)
         // playlist ao vivo que dá 4xx não volta repetindo o mesmo endereço (link com prazo): desiste na hora
         val politica = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {

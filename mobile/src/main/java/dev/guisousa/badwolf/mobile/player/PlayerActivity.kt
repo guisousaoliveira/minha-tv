@@ -781,7 +781,10 @@ class PlayerActivity : ComponentActivity() {
         usingHlsVariant = hls != null
         val url = hls ?: src.url
         val path = url.lowercase().substringBefore('?')
-        val base = DefaultDataSource.Factory(this, StableRedirectDataSource.Factory(http)).setTransferListener(transfer)
+        // ao vivo em .ts direto: costura os pacotes que o servidor manda numa transmissão só (ver CosturaTs)
+        val costurar = isLive && hls == null && !path.endsWith(".m3u8") && !path.endsWith(".m3u") && !path.endsWith(".mpd")
+        val rede = StableRedirectDataSource.Factory(http)
+        val base = DefaultDataSource.Factory(this, if (costurar) CosturaTs.Factory(rede) else rede).setTransferListener(transfer)
         // ao vivo: playlist que dá 404/403/410 não volta repetindo o mesmo endereço (é link com prazo).
         // Desiste na hora para reabrir o canal pelo link original, em vez de ficar ~24 s tentando com a tela parada.
         val retry404 = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
