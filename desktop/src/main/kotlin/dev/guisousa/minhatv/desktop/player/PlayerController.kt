@@ -76,7 +76,12 @@ class PlayerController(
     var muted by mutableStateOf(iniciarMudo); private set
     /** Posição em que retomou (para o botão "Do início"). */
     var resumedFrom by mutableLongStateOf(0L); private set
+    var prevEpisode by mutableStateOf<Entry?>(null); private set
     var nextEpisode by mutableStateOf<Entry?>(null); private set
+    var allEpisodes by mutableStateOf<List<Entry>>(emptyList()); private set
+    var rate by mutableStateOf(1f); private set
+    /** Episódio que acabou e está esperando a contagem regressiva "A seguir". */
+    var awaitingNext by mutableStateOf<Entry?>(null); private set
 
     val live get() = item?.type == ContentType.LIVE
 
@@ -112,7 +117,10 @@ class PlayerController(
         val p = f.mediaPlayers().newEmbeddedMediaPlayer()
         p.videoSurface().set(f.videoSurfaces().newVideoSurface(frames.formatCallback, frames.renderCallback, true))
         p.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
-            override fun playing(mediaPlayer: MediaPlayer) = ui { playing = true; buffering = false; aplicarSom() }
+            override fun playing(mediaPlayer: MediaPlayer) = ui {
+                playing = true; buffering = false; aplicarSom()
+                if (!live && rate != 1f) mediaPlayer.submit { runCatching { mediaPlayer.controls().setRate(rate) } }
+            }
             override fun paused(mediaPlayer: MediaPlayer) = ui { playing = false }
             override fun stopped(mediaPlayer: MediaPlayer) = ui { playing = false }
             override fun finished(mediaPlayer: MediaPlayer) = ui { onEnd() }
@@ -145,7 +153,10 @@ class PlayerController(
         error = null
         status = "Abrindo…"
         sources = emptyList()
+        prevEpisode = null
         nextEpisode = null
+        allEpisodes = emptyList()
+        awaitingNext = null
         liveRetries = 0
         Repository.playbackActive = true
         if (salvarHistorico) {
@@ -163,17 +174,22 @@ class PlayerController(
             }
             resumedFrom = start
             playSource(0, start)
-            if (e.type == ContentType.SERIES) launch { nextEpisode = findNext(e) }
+            if (e.type == ContentType.SERIES) launch { carregarEpisodios(e) }
         }
         saver?.cancel()
         saver = scope.launch { while (isActive) { delay(5_000); saveProgress() } }
     }
 
-    private suspend fun findNext(e: Entry): Entry? = withContext(Dispatchers.IO) {
-        val show = Repository.showOf(e) ?: return@withContext null
-        val eps = Repository.episodes(show).list
+    private suspend fun carregarEpisodios(e: Entry) {
+        val eps = withContext(Dispatchers.IO) {
+            val show = Repository.showOf(e) ?: return@withContext emptyList()
+            Repository.episodes(show).list
+        }
+        if (item !== e) return
+        allEpisodes = eps
         val i = eps.indexOfFirst { it.url == e.url }
-        if (i >= 0) eps.getOrNull(i + 1) else null
+        prevEpisode = if (i > 0) eps[i - 1] else null
+        nextEpisode = if (i >= 0) eps.getOrNull(i + 1) else null
     }
 
     /** Troca para a fonte [i] (botão "Fonte" ou porque a anterior falhou). */
@@ -313,7 +329,26 @@ class PlayerController(
         if (!gotFrame) { onError("terminou sem imagem"); return }
         if (length > 0) UserLibrary.salvarPosicao(e.url, length, length)
         val next = nextEpisode
-        if (next != null && Settings.value.proximoEpisodio) onPlayItem?.invoke(next) else onFinished?.invoke()
+        if (next != null && Settings.value.proximoEpisodio) {
+            awaitingNext = next
+        } else {
+            onFinished?.invoke()
+        }
+    }
+
+    fun cancelarProximo() { awaitingNext = null }
+
+    fun definirVelocidade(r: Float) {
+        rate = r
+        mp?.let { p -> p.submit { runCatching { p.controls().setRate(r) } } }
+    }
+
+    /** Troca entre Dublado e Legendado no mesmo ponto em que o vídeo estava. */
+    fun trocarVersao(v: String) {
+        val e = item ?: return
+        Repository.setVersionFor(e, v)
+        val idx = sources.indexOfFirst { it.version == v }
+        if (idx >= 0) playSource(idx, time)
     }
 
     fun retry() { if (sources.isEmpty()) item?.let { open(it) } else playSource(0, if (live) 0 else time) }

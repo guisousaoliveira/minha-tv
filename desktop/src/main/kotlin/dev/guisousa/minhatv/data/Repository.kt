@@ -121,13 +121,14 @@ object Repository {
         searchIndex = null
         catalogo.clearFichaCache()
         _epg.value = EpgData(catalogo.guia())
+        // carrega os códigos do TMDB antes de publicar a biblioteca para que Detalhes/Player já encontrem logo e ficha
+        carregarTmdb()
         _library.value = Library(
             ++libVersion,
             catsLiveOrd.map { GroupInfo(nomeCurto(it.nome), d.canaisPorCat[it.id]?.size ?: 0) }.filter { it.count > 0 },
             cats.filmes.map { GroupInfo(nomeCurto(it.nome), filmesPorCat[it.id]?.size ?: 0) }.filter { it.count > 0 },
             cats.series.map { GroupInfo(nomeCurto(it.nome), seriesPorCat[it.id]?.size ?: 0) }.filter { it.count > 0 },
         )
-        carregarTmdb()
         Log.i("catálogo ${catalogo.manifesto.versao}: ${canais.size} canais, ${todosFilmes.size} filmes, ${todasSeries.size} séries")
         return true
     }
@@ -615,9 +616,13 @@ object Repository {
         else tmdbFilme[tmdb]?.let { d.filmePorId[it] }?.let { (f, c) -> filmeEntry(d, f, c) }
     }
 
-    /** Código do TMDB de um título nosso ([Entry] de filme ou [Show]). */
+    /** Código do TMDB de um título nosso ([Entry] de filme/episódio ou [Show]). */
     fun tmdbDe(item: Any): Long? = when (item) {
-        is Entry -> if (item.url.startsWith(F)) idOf(item.url, F)?.let { filmeTmdb[it] } else null
+        is Entry -> when {
+            item.url.startsWith(F) -> idOf(item.url, F)?.let { filmeTmdb[it] }
+            item.url.startsWith(E) -> showOf(item)?.let { tmdbDe(it) }
+            else -> null
+        }
         is Show -> item.key.toLongOrNull()?.let { serieTmdb[it] }
         else -> null
     }
