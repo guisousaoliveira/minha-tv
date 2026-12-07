@@ -147,6 +147,8 @@ fun main() {
             LaunchedEffect(Unit) {
                 window.minimumSize = java.awt.Dimension(960, 600)
                 window.background = java.awt.Color(0x06, 0x07, 0x0A)
+                // barra de título nas cores do app, no lugar da faixa branca do Windows
+                BarraJanela.pintar(window, window.title)
                 // voltou para o app: traz o que mudou na conta nos outros aparelhos (no máximo 1x por minuto)
                 window.addWindowFocusListener(object : java.awt.event.WindowAdapter() {
                     override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = Repository.sincronizarConta()
