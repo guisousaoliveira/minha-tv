@@ -133,12 +133,13 @@ fun main() {
     application {
         val nav = remember { Nav(player) }
         val state = rememberWindowState(size = DpSize(1366.dp, 800.dp), position = WindowPosition(Alignment.Center))
+        val fechar = {
+            runCatching { player.release() }
+            UserLibrary.flush(); Settings.flush()
+            exitApplication()
+        }
         Window(
-            onCloseRequest = {
-                runCatching { player.release() }
-                UserLibrary.flush(); Settings.flush()
-                exitApplication()
-            },
+            onCloseRequest = { fechar() },
             state = state,
             title = "Bad Wolf TV",
             icon = painterResource("logo_lobo.png"),
@@ -147,8 +148,8 @@ fun main() {
             LaunchedEffect(Unit) {
                 window.minimumSize = java.awt.Dimension(960, 600)
                 window.background = java.awt.Color(0x06, 0x07, 0x0A)
-                // barra de título nas cores do app, no lugar da faixa branca do Windows
-                BarraJanela.pintar(window, window.title)
+                // tira a barra de título do Windows: o app vai até o topo e desenha os próprios botões
+                BarraJanela.aplicar(window, window.title)
                 // voltou para o app: traz o que mudou na conta nos outros aparelhos (no máximo 1x por minuto)
                 window.addWindowFocusListener(object : java.awt.event.WindowAdapter() {
                     override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = Repository.sincronizarConta()
@@ -162,7 +163,11 @@ fun main() {
                     state.placement = if (nav.fullscreen) WindowPlacement.Maximized else WindowPlacement.Floating
                 }
             }
-            App(nav)
+            Box(Modifier.fillMaxSize()) {
+                App(nav)
+                // fora da escala da interface: o tamanho tem que bater com a área que o Windows reserva
+                if (BarraJanela.ativa && !nav.fullscreen) BotoesJanela(state, onFechar = { fechar() }, Modifier.align(Alignment.TopEnd))
+            }
         }
     }
 }

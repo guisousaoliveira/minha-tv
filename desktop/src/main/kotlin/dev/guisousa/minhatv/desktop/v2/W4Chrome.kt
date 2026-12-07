@@ -195,7 +195,8 @@ fun W4TopBar(nav: Nav, opacidadeFundo: Float, modifier: Modifier = Modifier) {
         )
 
         Row(
-            Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 32.dp),
+            // sem a barra do Windows, desce um pouco para dar espaço aos botões da janela e à faixa de arrastar
+            Modifier.fillMaxWidth().padding(top = if (dev.guisousa.minhatv.desktop.BarraJanela.ativa) 10.dp else 0.dp).height(72.dp).padding(horizontal = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (nav.stack.isNotEmpty()) {
