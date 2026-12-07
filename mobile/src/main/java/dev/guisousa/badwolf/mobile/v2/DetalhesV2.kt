@@ -467,9 +467,11 @@ private class Acao(val icone: List<String>, val rotulo: String, val ativo: Boole
 /** Ações redondas com o nome embaixo (Trailer, Minha lista, Visto, Compartilhar), como o site no celular. */
 @Composable
 private fun Acoes(lista: List<Acao>) {
-    Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+    // Largura dividida por igual entre os botões: com 5 (Do início + Trailer + ...) a largura fixa de cada um não
+    // cabia no celular e eles ficavam amassados. Com poucos, cada um fica no máximo 88dp e o grupo vem centralizado.
+    Row(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalArrangement = Arrangement.Center) {
         lista.forEach { a ->
-            Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f, fill = false).widthIn(max = 88.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape)
                         .background(if (a.ativo) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
@@ -478,7 +480,7 @@ private fun Acoes(lista: List<Acao>) {
                 ) { LucideIcon(a.icone, W4.Text, size = 18.dp, descricao = a.rotulo) }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    a.rotulo, color = if (a.ativo) W4.Text else W4.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                    a.rotulo, color = if (a.ativo) W4.Text else W4.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 )
             }
