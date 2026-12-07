@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -563,10 +564,7 @@ private fun Hero(
                 }
                 if (!sinopse.isNullOrBlank()) {
                     Spacer(Modifier.height(if (slogan.isNullOrBlank()) 16.dp else 8.dp))
-                    Text(
-                        sinopse, color = W4.TextSecondary, fontSize = 15.sp, lineHeight = 23.sp,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    )
+                    SinopseTopo(sinopse)
                 }
                 Spacer(Modifier.height(26.dp))
                 acoes()
@@ -614,6 +612,36 @@ private fun BotaoRedondo(icone: List<String>, descricao: String, ligado: Boolean
     ) { LucideIcon(icone, if (ligado) W4.OnAction else W4.Text, size = 20.dp, descricao = descricao) }
 }
 
+/**
+ * Sinopse do topo: 3 linhas e "Ler mais" quando passa disso (igual ao celular), em vez de cortar sem jeito de ler
+ * o resto. Clicar no texto ou no link abre e fecha.
+ */
+@Composable
+private fun SinopseTopo(texto: String) {
+    var aberta by remember(texto) { mutableStateOf(false) }
+    var corta by remember(texto) { mutableStateOf(false) }
+    val hover = remember { MutableInteractionSource() }
+    val sob by hover.collectIsHoveredAsState()
+    Column(
+        Modifier.hoverable(hover)
+            .then(if (corta || aberta) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .clickable(interactionSource = hover, indication = null, enabled = corta || aberta) { aberta = !aberta },
+    ) {
+        Text(
+            texto, color = W4.TextSecondary, fontSize = 15.sp, lineHeight = 23.sp,
+            maxLines = if (aberta) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!aberta) corta = it.hasVisualOverflow },
+        )
+        if (corta || aberta) {
+            Text(
+                if (aberta) "Mostrar menos" else "Ler mais", color = if (sob) W4.Text else W4.Text.copy(alpha = 0.85f),
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp),
+                textDecoration = if (sob) TextDecoration.Underline else null,
+            )
+        }
+    }
+}
+
 /** Linha de progresso do site: barra ciano de 120 dp e "Faltam X". */
 @Composable
 private fun LinhaProgresso(pos: Long, dur: Long) {
@@ -622,7 +650,8 @@ private fun LinhaProgresso(pos: Long, dur: Long) {
             Box(Modifier.fillMaxWidth((pos.toFloat() / dur).coerceIn(0f, 1f)).height(3.dp).background(W4.Brand))
         }
         Spacer(Modifier.width(12.dp))
-        Text("Faltam ${faltam(dur - pos)}", color = W4.TextMuted, fontSize = 13.sp)
+        // menos de 1 minuto: "Faltam 1 min" enganava (o celular já mostra assim)
+        Text(if (dur - pos < 60_000) "Falta menos de 1min" else "Faltam ${faltam(dur - pos)}", color = W4.TextMuted, fontSize = 13.sp)
     }
 }
 

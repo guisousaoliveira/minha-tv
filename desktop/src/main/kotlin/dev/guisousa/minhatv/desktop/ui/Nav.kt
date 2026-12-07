@@ -20,7 +20,6 @@ sealed class Route {
     data class Tmdb(val t: dev.guisousa.minhatv.core.TmdbCore.Item) : Route()
     /** Página de um ator/diretor (dados do TMDB). */
     data class Pessoa(val id: Long, val nome: String, val foto: String?) : Route()
-    data class Category(val type: ContentType, val group: String?, val title: String) : Route()
     data object Player : Route()
 }
 

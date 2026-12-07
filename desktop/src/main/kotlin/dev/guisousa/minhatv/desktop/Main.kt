@@ -71,21 +71,15 @@ import dev.guisousa.minhatv.data.UserLibrary
 import dev.guisousa.minhatv.desktop.player.PlayerController
 import dev.guisousa.minhatv.desktop.player.PlayerScreen
 import dev.guisousa.minhatv.desktop.ui.AuthModal
-import dev.guisousa.minhatv.desktop.ui.CategoryScreen
 import dev.guisousa.minhatv.desktop.ui.campoDeTextoFocado
-import dev.guisousa.minhatv.desktop.ui.HomeScreen
 import dev.guisousa.minhatv.desktop.ui.Ic
 import dev.guisousa.minhatv.desktop.ui.IconBtn
-import dev.guisousa.minhatv.desktop.ui.LiveScreen
 import dev.guisousa.minhatv.desktop.ui.LocalNav
-import dev.guisousa.minhatv.desktop.ui.MyListScreen
 import dev.guisousa.minhatv.desktop.ui.Nav
 import dev.guisousa.minhatv.desktop.ui.Palette
 import dev.guisousa.minhatv.desktop.ui.Route
 
-import dev.guisousa.minhatv.desktop.ui.SettingsScreen
 import dev.guisousa.minhatv.desktop.ui.Tab
-import dev.guisousa.minhatv.desktop.ui.VodScreen
 import dev.guisousa.minhatv.desktop.ui.rememberHover
 import dev.guisousa.minhatv.desktop.v2.CatalogoDesktop
 import dev.guisousa.minhatv.desktop.v2.DetalhesFilmeDesktop
@@ -246,7 +240,6 @@ private fun App(nav: Nav) {
                                 is Route.ShowDetails -> DetalhesSerieDesktop(top.s, onOpacidadeTopo = { opacidadeTopo = it })
                                 is Route.Tmdb -> dev.guisousa.minhatv.desktop.v2.DetalhesTmdbDesktop(top.t, onOpacidadeTopo = { opacidadeTopo = it })
                                 is Route.Pessoa -> dev.guisousa.minhatv.desktop.v2.PessoaDesktop(top.id, top.nome, top.foto, onOpacidadeTopo = { opacidadeTopo = it })
-                                is Route.Category -> CategoryScreen(top)
                                 else -> when (nav.tab) {
                                     Tab.HOME -> HomeV2(onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.LIVE -> dev.guisousa.minhatv.desktop.v2.AoVivoDesktop(onOpacidadeTopo = { opacidadeTopo = it })
@@ -271,112 +264,5 @@ private fun App(nav: Nav) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TopBar(nav: Nav) {
-    val usuario by Conta.usuario.collectAsState()
-    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (nav.stack.isNotEmpty()) {
-            IconBtn(Ic.Back, { nav.back() }, size = 40.dp)
-            Spacer(Modifier.width(8.dp))
-        }
-        Row(
-            Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable { nav.selectTab(Tab.HOME) }.padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(painterResource("logo_lobo.png"), null, Modifier.size(34.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("BAD WOLF", color = Palette.Text, fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            Text(" TV", color = Palette.Brand, fontSize = 17.sp, fontWeight = FontWeight.Black)
-        }
-        Spacer(Modifier.width(28.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(Tab.HOME, Tab.LIVE, Tab.MOVIES, Tab.SHOWS, Tab.MYLIST).forEach { t -> TabItem(t.title, nav.tab == t) { nav.selectTab(t) } }
-        }
-        Spacer(Modifier.weight(1f))
-        val upd by dev.guisousa.minhatv.data.Updater.available.collectAsState()
-        val updBusy by dev.guisousa.minhatv.data.Updater.busy.collectAsState()
-        upd?.let { rel ->
-            dev.guisousa.minhatv.desktop.ui.PillButton(
-                if (updBusy) "Baixando…" else "Atualizar ${rel.name}",
-                { dev.guisousa.minhatv.data.Updater.installNow() },
-                Ic.Restart,
-                primary = true,
-            )
-            Spacer(Modifier.width(8.dp))
-        }
-        IconBtn(Ic.Search, { nav.selectTab(Tab.SEARCH) }, size = 40.dp, tint = if (nav.tab == Tab.SEARCH) Palette.Brand else Palette.Text)
-        Spacer(Modifier.width(6.dp))
-        AccountPill(usuario = usuario, onClick = {
-            if (usuario != null) nav.selectTab(Tab.SETTINGS) else nav.openAuth(0)
-        })
-        Spacer(Modifier.width(6.dp))
-        TabItem(Tab.SETTINGS.title, nav.tab == Tab.SETTINGS) { nav.selectTab(Tab.SETTINGS) }
-    }
-}
-
-@Composable
-private fun AccountPill(usuario: Conta.Usuario?, onClick: () -> Unit) {
-    val (src, hovered) = rememberHover()
-    val shape = RoundedCornerShape(999.dp)
-    if (usuario != null) {
-        val label = usuario.nome.ifBlank { "Conta" }
-        val inicial = label.first().uppercase()
-        Row(
-            Modifier
-                .clip(shape)
-                .background(if (hovered) Palette.SurfaceHigh else Palette.Surface)
-                .border(1.dp, Palette.Hairline, shape)
-                .hoverable(src)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(interactionSource = src, indication = null, onClick = onClick)
-                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(24.dp).clip(CircleShape).background(Palette.BrandSoft).border(1.dp, Palette.Brand.copy(alpha = 0.6f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(inicial, color = Palette.Brand, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(label, color = Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Palette.Success))
-        }
-    } else {
-        Row(
-            Modifier
-                .clip(shape)
-                .background(if (hovered) Palette.Brand.copy(alpha = 0.22f) else Palette.BrandSoft)
-                .border(1.dp, Palette.Brand.copy(alpha = if (hovered) 0.85f else 0.45f), shape)
-                .hoverable(src)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(interactionSource = src, indication = null, onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Ic.Person, null, Modifier.size(16.dp), tint = Palette.Brand)
-            Spacer(Modifier.width(6.dp))
-            Text("Entrar", color = Palette.Brand, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun TabItem(title: String, current: Boolean, onClick: () -> Unit) {
-    val (src, hovered) = rememberHover()
-    Column(
-        Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand)
-            .background(if (hovered) Color(0x1AFFFFFF) else Color.Transparent)
-            .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, color = if (current) Palette.Text else Palette.TextDim, fontSize = 15.sp, fontWeight = if (current) FontWeight.Bold else FontWeight.Medium)
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.width(18.dp).height(2.dp).background(if (current) Palette.Brand else Color.Transparent))
     }
 }
