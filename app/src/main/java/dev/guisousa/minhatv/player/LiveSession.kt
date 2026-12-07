@@ -29,6 +29,8 @@ object LiveSession {
     /** Quadro da prévia na tela e se o vídeo está sendo desenhado nele agora (a tela cheia desenha na dela). */
     var previewTexture: java.lang.ref.WeakReference<android.view.TextureView>? = null
     var onPreview = false
+    /** Emenda dos pedaços de ~40 s das fontes .ts (ver [EmendaAoVivo]); quem abre a fonte chama [EmendaAoVivo.zerar]. */
+    internal val emenda = EmendaAoVivo()
 
     /** Passa a imagem para o quadro da prévia (se houver um). Só na thread principal. */
     fun showOnPreview(): Boolean {

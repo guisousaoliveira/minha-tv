@@ -288,6 +288,12 @@ class PlayerActivity : ComponentActivity() {
     /** A cada 2 s: se deveria estar tocando e a posição não andou mais de 0,5 s por 12 s, reabre a mesma fonte. */
     private fun liveWatch(exo: ExoPlayer) {
         if (!firstFrame) return // quem cuida da abertura é o vigia da primeira imagem
+        // fonte .ts em pedaços: já pede o próximo antes de acabar; imagem empacada no fim ou congelada com som, reabre
+        if (LiveSession.emenda.conferir(exo) == EmendaAoVivo.Acao.REABRIR) {
+            livePos = -1L; liveStillMs = 0
+            if (!reopenSame("O vídeo travou, reconectando…")) nextOrRound(frozen = true)
+            return
+        }
         val tl = exo.currentTimeline
         val offset = if (tl.isEmpty) 0L else tl.getWindow(exo.currentMediaItemIndex, tlWindow).positionInFirstPeriodMs.coerceAtLeast(0)
         val pos = exo.currentPosition + offset
@@ -439,6 +445,16 @@ class PlayerActivity : ComponentActivity() {
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 updateTrackButtons()
+            }
+
+            // passou para o próximo pedaço da fonte .ts: limpa a fila e recomeça a conta da imagem parada
+            // (a posição volta a zero no pedaço novo, o vigia acharia que o vídeo voltou no tempo)
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (!isLive) return
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return
+                val exo = player ?: return
+                LiveSession.emenda.aposTroca(exo)
+                livePos = -1L; liveStillMs = 0
             }
 
             override fun onRenderedFirstFrame() {
@@ -718,10 +734,12 @@ class PlayerActivity : ComponentActivity() {
     private val tsFailed = HashSet<String>()
     private var usingHlsVariant = false
 
-    /** Leitor de .ts que acha os quadros mesmo em transmissão sem marcação (canais que pareciam presos carregando). */
+    /**
+     * Leitor de .ts. Sem FLAG_DETECT_ACCESS_UNITS (igual ao celular): ele fazia o leitor "adivinhar" onde cada
+     * quadro começa e, nos pacotes emendados, errava e a imagem engasgava; aceitar quadro-chave fora do padrão basta.
+     */
     private fun leitorTs() = androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(
-        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
-            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
+        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
     )
 
     /** http://host/live/user/pass/123.ts ou http://host/user/pass/123 -> http://host/live/user/pass/123.m3u8 */
@@ -784,7 +802,11 @@ class PlayerActivity : ComponentActivity() {
         usingHlsVariant = hls != null
         val url = hls ?: src.url
         val path = url.lowercase().substringBefore('?')
-        val base = DefaultDataSource.Factory(this, StableRedirectDataSource.Factory(http)).setTransferListener(transfer)
+        // ao vivo em .ts direto: costura os pacotes que o servidor manda repetidos/sobrepostos (ver CosturaTs);
+        // sem isso a imagem dava um tranco a cada ~4 s. HLS/DASH já vêm em pedaços certos.
+        val costurar = isLive && hls == null && !path.endsWith(".m3u8") && !path.endsWith(".m3u") && !path.endsWith(".mpd")
+        val rede = StableRedirectDataSource.Factory(http)
+        val base = DefaultDataSource.Factory(this, if (costurar) CosturaTs.Factory(rede) else rede).setTransferListener(transfer)
         // ao vivo: playlist que dá 404/403/410 não volta repetindo o mesmo endereço (é link com prazo).
         // Desiste na hora para reabrir o canal pelo link original, em vez de ficar ~24 s tentando com a tela parada.
         val retry404 = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
@@ -817,6 +839,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             .build()
+        if (isLive) LiveSession.emenda.zerar { factory.createMediaSource(item) }
         exo.setMediaSource(factory.createMediaSource(item))
         exo.prepare()
         if (isLive) LiveSession.loaded(current.url, src.url, url)

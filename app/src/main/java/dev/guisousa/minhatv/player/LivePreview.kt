@@ -163,12 +163,13 @@ fun LivePreviewVideo(entry: Entry?, active: Boolean, modifier: Modifier = Modifi
                 val http = OkHttpDataSource.Factory(PlayerHttp.client)
                     .setUserAgent(src.userAgent ?: PlayerHttp.SAFARI_UA)
                     .setDefaultRequestProperties(buildMap { put("Accept", "*/*"); src.referrer?.let { put("Referer", it) } })
+                // .ts direto: costura os pacotes sobrepostos (ver CosturaTs), igual à tela cheia
+                val rede = StableRedirectDataSource.Factory(http)
+                val costurar = url == src.url && !url.lowercase().substringBefore('?').let { it.endsWith(".m3u8") || it.endsWith(".m3u") || it.endsWith(".mpd") }
                 val factory = DefaultMediaSourceFactory(
-                    DefaultDataSource.Factory(context, StableRedirectDataSource.Factory(http)),
-                    // acha os quadros mesmo em .ts sem marcação (senão parece preso carregando)
+                    DefaultDataSource.Factory(context, if (costurar) CosturaTs.Factory(rede) else rede),
                     androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(
-                        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
-                            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
+                        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
                     ),
                 )
                 val item = MediaItem.Builder().setUri(url)
@@ -177,6 +178,7 @@ fun LivePreviewVideo(entry: Entry?, active: Boolean, modifier: Modifier = Modifi
                     .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1.0f).setMaxPlaybackSpeed(1.04f).build())
                     .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(src.name).build())
                     .build()
+                LiveSession.emenda.zerar { factory.createMediaSource(item) }
                 player.setMediaSource(factory.createMediaSource(item))
                 player.prepare()
                 player.playWhenReady = true
@@ -221,15 +223,21 @@ private suspend fun vigiar(player: ExoPlayer, firstFrame: () -> Boolean, failed:
     var estavelDesde = 0L
     var ultimaPos = -1L
     var paradoDesde = 0L
+    var tique = false
     while (true) {
         onShowing(firstFrame())
         delay(1_000)
         if (failed()) { onShowing(false); return false }
         if (LiveSession.fullscreen) continue
+        // fonte .ts em pedaços de ~40 s: tira da fila o pedaço que já passou e, a cada 2 s, pede o próximo antes
+        // do atual acabar (ver EmendaAoVivo). Imagem empacada no fim do pedaço vira "parado" logo abaixo.
+        if (player.currentMediaItemIndex > 0) { LiveSession.emenda.aposTroca(player); ultimaPos = -1L }
+        tique = !tique
+        val travou = tique && LiveSession.emenda.conferir(player) == EmendaAoVivo.Acao.REABRIR
         val agora = android.os.SystemClock.uptimeMillis()
         val pos = player.currentPosition
         val andando = player.playbackState == Player.STATE_READY && player.isPlaying && pos != ultimaPos
-        if (andando || ultimaPos < 0) {
+        if (!travou && (andando || ultimaPos < 0)) {
             if (andando) {
                 if (estavelDesde == 0L) estavelDesde = agora
                 else if (reconexoes > 0 && agora - estavelDesde >= 15_000) reconexoes = 0
@@ -238,7 +246,7 @@ private suspend fun vigiar(player: ExoPlayer, firstFrame: () -> Boolean, failed:
         }
         estavelDesde = 0L
         val limite = if (player.playbackState == Player.STATE_BUFFERING) 10_000 else 8_000
-        if (agora - paradoDesde < limite) continue
+        if (!travou && agora - paradoDesde < limite) continue
         if (reconexoes >= 2) { onShowing(false); return false }
         reconexoes++
         android.util.Log.w("MinhaTV", "prévia: imagem parada, reconectando ($reconexoes de 2)")
