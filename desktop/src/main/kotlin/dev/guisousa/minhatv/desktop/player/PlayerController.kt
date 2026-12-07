@@ -268,6 +268,10 @@ class PlayerController(
             src.referrer?.let { add(":http-referrer=$it") }
             add(":network-caching=${if (live) 3000 else 2500}")
             add(":http-reconnect")
+            // Ao vivo HLS com pedaços de 10s: por padrão o VLC começa a ~15s da ponta e fica com só 1 pedaço de folga.
+            // Aí, a cada pedaço novo, ele espera a lista atualizar e baixar o próximo, e a imagem para ~1s ("travadinha").
+            // Começando 30s atrás ele tem 3 pedaços guardados e a troca de pedaço fica invisível.
+            if (live) { add(":adaptive-livedelay=30000"); add(":adaptive-maxbuffer=60000") }
             if (startMs > 0) add(":start-time=${startMs / 1000.0}")
         }
         Log.i("tocando ${item?.name} fonte ${sourceIndex + 1}/${sources.size}: $url")

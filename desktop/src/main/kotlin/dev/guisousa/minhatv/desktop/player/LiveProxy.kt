@@ -10,6 +10,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -27,7 +28,12 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Aqui o proxy mantém a lista de cada canal ativo atualizada em segundo plano (reaproveitando o
  * servidor final quando válido e voltando ao link original quando o token expira) e responde ao
- * VLC na hora (< 1 ms). Os pedaços (.ts) o VLC baixa direto do servidor.
+ * VLC na hora (< 1 ms).
+ *
+ * Os pedaços (.ts) também passam por aqui: o link de cada pedaço tem senha temporária e o servidor às vezes
+ * corta a conexão no meio do download; quando o VLC tenta de novo, o link já expirou (404), ele perde o pedaço
+ * e ~10s depois acha que a transmissão terminou (reabre e a imagem congela). O proxy baixa cada pedaço novo
+ * assim que ele aparece na lista e, se falhar, tenta de novo com o link mais recente da lista.
  */
 object LiveProxy {
     private class ListaCache(val alvoOriginal: String) {
@@ -42,6 +48,8 @@ object LiveProxy {
         @Volatile var seqRepetido: Int = 0
         @Volatile var encerrada: Boolean = false
         @Volatile var tarefa: ScheduledFuture<*>? = null
+        /** nome curto desta lista nos endereços dos pedaços */
+        val lid = Integer.toHexString(alvoOriginal.hashCode())
         val atualizando = AtomicBoolean(false)
         val primeiraVez = CountDownLatch(1)
 
@@ -53,11 +61,22 @@ object LiveProxy {
         }
     }
 
+    /** Um pedaço do vídeo: o link muda a cada atualização da lista (senha nova), o conteúdo não. */
+    private class Segmento(@Volatile var url: String) {
+        @Volatile var download: CompletableFuture<ByteArray?>? = null
+        @Volatile var entregueEm: Long = 0L
+    }
+
     private class Canal(val id: Int, val url: String, val ua: String, val referrer: String?) {
         val listas = ConcurrentHashMap<String, ListaCache>()
+        /** chave "<lista>:<número do pedaço>" */
+        val segmentos = ConcurrentHashMap<String, Segmento>()
+        @Volatile var ativo = true
         fun encerrar() {
+            ativo = false
             listas.values.forEach { it.cancelar() }
             listas.clear()
+            segmentos.clear()
         }
     }
 
@@ -75,6 +94,13 @@ object LiveProxy {
         .followRedirects(true).followSslRedirects(true)
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
         .build()
+
+    /** Pedaços são maiores (FHD ~5 MB): mais tempo de leitura. */
+    private val httpSeg = http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
+
+    private val baixador = Executors.newCachedThreadPool { r ->
+        Thread(r, "live-proxy-seg").apply { isDaemon = true }
+    }
 
     private val agendador = Executors.newScheduledThreadPool(4) { r ->
         Thread(r, "live-proxy-refresh").apply { isDaemon = true }
@@ -122,11 +148,12 @@ object LiveProxy {
     }
 
     private fun atender(ex: HttpExchange) {
-        // /c/<id>/lista.m3u8  ou  /c/<id>/sub.m3u8?u=<link>
+        // /c/<id>/lista.m3u8  ou  /c/<id>/sub.m3u8?u=<link>  ou  /c/<id>/seg/<lista>/<n>.ts
         val partes = ex.requestURI.path.trim('/').split('/')
         val id = partes.getOrNull(1)?.toIntOrNull()
         val canal = id?.let { canais[it] }
         if (canal == null) { ex.sendResponseHeaders(404, -1); ex.close(); return }
+        if (partes.getOrNull(2) == "seg") { entregarSegmento(ex, canal, partes); return }
 
         val ehSub = partes.getOrNull(2) == "sub.m3u8"
         val alvo = if (ehSub) {
@@ -223,9 +250,23 @@ object LiveProxy {
             }
             val texto = String(corpo, Charsets.UTF_8)
             val ehM3u = texto.trimStart().startsWith("#EXTM3U")
+            val lid = cache.lid
+            val novos = ArrayList<Pair<Long, Segmento>>()
+            val numeros = ArrayList<Long>()
             val saida = if (ehM3u) {
-                reescrever(texto, r.request.url.toString(), prefixo, porta).toByteArray(Charsets.UTF_8)
+                reescrever(texto, r.request.url.toString(), prefixo, porta, lid) { n, link ->
+                    numeros.add(n)
+                    val existente = canal.segmentos["$lid:$n"]
+                    if (existente != null) existente.url = link
+                    else Segmento(link).also { canal.segmentos["$lid:$n"] = it; novos.add(n to it) }
+                }.toByteArray(Charsets.UTF_8)
             } else corpo
+            if (numeros.isNotEmpty()) {
+                // já baixa os pedaços novos enquanto a senha deles vale; na 1ª lista, só os últimos (o VLC começa ~30s atrás)
+                val primeiraLista = cache.bytes == null
+                novos.filter { !primeiraLista || it.first >= numeros.max() - 3 }.forEach { baixarSegmento(canal, it.second) }
+                limparSegmentos(canal, lid, numeros.min())
+            }
             cache.bytes = saida
             cache.contentType = r.header("Content-Type") ?: "application/vnd.apple.mpegurl"
             val seq = mediaSeqRegex.find(texto)?.groupValues?.get(1)
@@ -254,24 +295,103 @@ object LiveProxy {
     private val mediaSeqRegex = Regex("#EXT-X-MEDIA-SEQUENCE:([0-9]+)")
     private val uriAttr = Regex("""URI="([^"]+)"""")
 
-    /** Deixa todo endereço da lista completo; sub-listas (.m3u8) também passam pelo proxy. */
-    internal fun reescrever(lista: String, base: String, prefixo: String, porta: Int = server?.address?.port ?: 0): String {
+    /**
+     * Deixa todo endereço da lista completo; sub-listas (.m3u8) também passam pelo proxy.
+     * Com [registrar], os pedaços também viram endereços locais (`/seg/<lid>/<n>.ts`) e o link real de cada
+     * número de pedaço é avisado para o proxy baixar. Listas com BYTERANGE (vários pedaços no mesmo arquivo)
+     * continuam com os links diretos.
+     */
+    internal fun reescrever(
+        lista: String, base: String, prefixo: String, porta: Int = server?.address?.port ?: 0,
+        lid: String? = null, registrar: ((Long, String) -> Unit)? = null,
+    ): String {
         val baseUrl = base.toHttpUrlOrNull() ?: return lista
+        val proxiarPedacos = registrar != null && lid != null && lista.contains("#EXTINF") && !lista.contains("#EXT-X-BYTERANGE")
+        var numero = mediaSeqRegex.find(lista)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         fun absoluto(u: String) = baseUrl.resolve(u.trim())?.toString() ?: u
+        fun ehLista(abs: String): Boolean {
+            val caminho = abs.toHttpUrlOrNull()?.encodedPath ?: abs
+            return caminho.endsWith(".m3u8") || caminho.endsWith(".m3u")
+        }
         fun mapear(u: String): String {
             val abs = absoluto(u)
-            val caminho = abs.toHttpUrlOrNull()?.encodedPath ?: abs
-            return if (caminho.endsWith(".m3u8") || caminho.endsWith(".m3u")) {
-                "http://127.0.0.1:$porta$prefixo/sub.m3u8?u=" + URLEncoder.encode(abs, "UTF-8")
-            } else abs
+            return if (ehLista(abs)) "http://127.0.0.1:$porta$prefixo/sub.m3u8?u=" + URLEncoder.encode(abs, "UTF-8") else abs
         }
         return lista.lineSequence().joinToString("\n") { linha ->
             val l = linha.trim()
             when {
                 l.isEmpty() -> linha
                 l.startsWith("#") -> uriAttr.replace(linha) { m -> "URI=\"" + mapear(m.groupValues[1]) + "\"" }
+                proxiarPedacos && !ehLista(absoluto(l)) -> {
+                    val abs = absoluto(l)
+                    val n = numero++
+                    registrar!!(n, abs)
+                    val ext = abs.toHttpUrlOrNull()?.pathSegments?.lastOrNull()?.substringAfterLast('.', "")
+                        ?.takeIf { it.length in 1..4 } ?: "ts"
+                    "http://127.0.0.1:$porta$prefixo/seg/$lid/$n.$ext"
+                }
                 else -> mapear(l)
             }
+        }
+    }
+
+    private fun baixarSegmento(canal: Canal, seg: Segmento): CompletableFuture<ByteArray?> = synchronized(seg) {
+        seg.download?.takeIf { !it.isDone || it.getNow(null) != null }?.let { return it }
+        CompletableFuture.supplyAsync({ baixarComRepeticao(canal, seg) }, baixador).also { seg.download = it }
+    }
+
+    /**
+     * Baixa o pedaço inteiro. Se a conexão cair ou o link expirar (401/403/404/410), espera a lista
+     * ser atualizada em segundo plano (senha nova) e tenta de novo com o link mais recente.
+     */
+    private fun baixarComRepeticao(canal: Canal, seg: Segmento): ByteArray? {
+        repeat(6) { tentativa ->
+            if (!canal.ativo) return null
+            val link = seg.url
+            val req = Request.Builder().url(link)
+                .header("User-Agent", canal.ua).header("Accept", "*/*")
+                .apply { canal.referrer?.let { header("Referer", it) } }
+                .build()
+            val erro = runCatching {
+                httpSeg.newCall(req).execute().use { r ->
+                    if (r.isSuccessful) return r.body?.bytes()?.takeIf { it.isNotEmpty() } ?: return@use "vazio"
+                    "HTTP ${r.code}"
+                }
+            }.getOrElse { it.javaClass.simpleName }
+            Log.w("proxy ao vivo: pedaço falhou ($erro), tentativa ${tentativa + 1}")
+            Thread.sleep(if (tentativa == 0) 300L else 1_500L)
+        }
+        return null
+    }
+
+    private fun entregarSegmento(ex: HttpExchange, canal: Canal, partes: List<String>) {
+        val lid = partes.getOrNull(3)
+        val n = partes.getOrNull(4)?.substringBefore('.')?.toLongOrNull()
+        val seg = if (lid != null && n != null) canal.segmentos["$lid:$n"] else null
+        if (seg == null) { ex.sendResponseHeaders(404, -1); ex.close(); return }
+        val bytes = runCatching { baixarSegmento(canal, seg).get(40, TimeUnit.SECONDS) }.getOrNull()
+        if (bytes == null) { ex.sendResponseHeaders(502, -1); ex.close(); return }
+        seg.entregueEm = System.currentTimeMillis()
+        // o VLC pode retomar do meio (Range: bytes=N-)
+        val inicio = ex.requestHeaders.getFirst("Range")?.let { Regex("bytes=([0-9]+)-").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+            ?.takeIf { it in 1 until bytes.size } ?: 0
+        ex.responseHeaders.add("Content-Type", "video/mp2t")
+        ex.responseHeaders.add("Accept-Ranges", "bytes")
+        if (inicio > 0) ex.responseHeaders.add("Content-Range", "bytes $inicio-${bytes.size - 1}/${bytes.size}")
+        if (ex.requestMethod.equals("HEAD", true)) {
+            ex.sendResponseHeaders(if (inicio > 0) 206 else 200, -1); ex.close(); return
+        }
+        ex.sendResponseHeaders(if (inicio > 0) 206 else 200, (bytes.size - inicio).toLong())
+        runCatching { ex.responseBody.use { it.write(bytes, inicio, bytes.size - inicio) } }
+    }
+
+    /** Esquece pedaços que saíram da lista e libera a memória dos já entregues há mais de 20s. */
+    private fun limparSegmentos(canal: Canal, lid: String, menorNaLista: Long) {
+        val agora = System.currentTimeMillis()
+        canal.segmentos.entries.removeIf { (k, s) ->
+            val (l, n) = k.split(':').let { it[0] to (it.getOrNull(1)?.toLongOrNull() ?: 0L) }
+            if (l == lid && s.entregueEm > 0 && agora - s.entregueEm > 20_000) s.download = null
+            l == lid && n < menorNaLista - 2
         }
     }
 }

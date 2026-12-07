@@ -32,16 +32,13 @@ class LiveProxyTest {
         val local = LiveProxy.endereco("$base/live/u/s/1.m3u8", SAFARI_UA, null)
         try {
             val txt1 = URI(local).toURL().readText()
-            assertTrue(txt1.contains("$base/hls/tok1/10.ts"), txt1)
-            assertTrue(txt1.contains("$base/tok1/seg11.ts"), txt1)
-            // espera o ciclo em segundo plano renovar o token (ao tentar tok1 de novo dá 404 e volta no link original)
-            var txt2 = txt1
+            // pedaços viram endereços locais (o proxy baixa e repete se o link expirar)
+            assertTrue(txt1.contains("/seg/") && txt1.contains("/0.ts") && txt1.contains("/1.ts"), txt1)
+            assertTrue(!txt1.contains("$base/hls/"), txt1)
+            // o ciclo em segundo plano continua renovando o token (tok1 de novo dá 404 e volta no link original)
             val limite = System.currentTimeMillis() + 5_000
-            while (System.currentTimeMillis() < limite && txt2.contains("/tok1/")) {
-                Thread.sleep(150)
-                txt2 = URI(local).toURL().readText()
-            }
-            assertTrue(txt2.contains("$base/hls/tok2/10.ts") || txt2.contains("$base/hls/tok3/10.ts"), txt2)
+            while (System.currentTimeMillis() < limite && n.get() < 2) Thread.sleep(100)
+            assertTrue(n.get() >= 2, "a lista não foi renovada pelo link original")
         } finally {
             LiveProxy.fechar(local)
             origem.stop(0)
@@ -64,13 +61,52 @@ class LiveProxyTest {
         val local = LiveProxy.endereco("$base/live/lento.m3u8", SAFARI_UA, null)
         try {
             val primeira = URI(local).toURL().readText()
-            assertTrue(primeira.contains("seg_101.ts"), primeira)
+            assertTrue(primeira.contains("/101.ts"), primeira)
             // segunda chamada precisa sair do cache sem bloquear nos 600ms da origem
             val t0 = System.currentTimeMillis()
             val segunda = URI(local).toURL().readText()
             val dt = System.currentTimeMillis() - t0
             assertTrue(segunda.contains("#EXTM3U"), segunda)
             assertTrue(dt < 200, "esperava resposta do cache em <200ms, levou ${dt}ms")
+        } finally {
+            LiveProxy.fechar(local)
+            origem.stop(0)
+        }
+    }
+
+    /** O link do pedaço só vale uma vez e a 1ª tentativa cai: o proxy pega o link novo da lista e entrega o pedaço. */
+    @Test fun pedacoComLinkExpiradoEhBaixadoDeNovo() {
+        val tok = AtomicInteger(0)
+        val pedidosPedaco = AtomicInteger(0)
+        val usados = mutableSetOf<String>()
+        val origem = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/live/c.m3u8") { ex ->
+                val t = tok.incrementAndGet()
+                val b = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:50\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n/p/$t/50.ts\n".toByteArray()
+                ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
+            }
+            createContext("/p/") { ex ->
+                val p = ex.requestURI.path
+                val primeiro = pedidosPedaco.incrementAndGet() == 1
+                val ok = synchronized(usados) { usados.add(p) }
+                if (primeiro) {
+                    // corta a conexão no meio, como o servidor real faz
+                    ex.sendResponseHeaders(200, 1000); ex.responseBody.write(ByteArray(10)); ex.close(); return@createContext
+                }
+                if (!ok) { ex.sendResponseHeaders(404, -1); ex.close(); return@createContext }
+                val b = ByteArray(188) { 0x47 }
+                ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
+            }
+            start()
+        }
+        val base = "http://127.0.0.1:${origem.address.port}"
+        val local = LiveProxy.endereco("$base/live/c.m3u8", SAFARI_UA, null)
+        try {
+            val lista = URI(local).toURL().readText()
+            val pedaco = lista.lines().first { it.contains("/seg/") }
+            val bytes = URI(pedaco).toURL().readBytes()
+            assertEquals(188, bytes.size)
+            assertTrue(pedidosPedaco.get() >= 2)
         } finally {
             LiveProxy.fechar(local)
             origem.stop(0)
