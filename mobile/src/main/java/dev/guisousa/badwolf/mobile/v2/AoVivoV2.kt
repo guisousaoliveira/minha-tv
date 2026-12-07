@@ -4,6 +4,9 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -167,6 +170,15 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
     val erroSinal = motor.erro
     val mudo = motor.mudo
     val pausado = motor.pausado
+    // controles da prévia: aparecem com um toque e somem sozinhos em 3 s (pausado, ficam na tela)
+    var controles by remember { mutableStateOf(false) }
+    var toqueControles by remember { mutableIntStateOf(0) }
+    LaunchedEffect(controles, pausado, toqueControles) {
+        if (controles && !pausado) {
+            delay(3_000)
+            controles = false
+        }
+    }
     var filaAtual by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var indiceAtual by remember { mutableIntStateOf(0) }
     var grupoAtual by remember { mutableStateOf<String?>(null) }
@@ -319,8 +331,10 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                             val alvo = if (motor.naTelaCheia) null else exo
                             if (view.player !== alvo) view.player = alvo
                         },
+                        // toque no vídeo mostra/esconde os controles (como no YouTube); pausar é no botão do meio
                         modifier = Modifier.fillMaxSize().clickable {
-                            motor.alternarPausa()
+                            controles = !controles
+                            toqueControles++
                         },
                     )
                     if (carregandoSinal) {
@@ -345,17 +359,16 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                                 BotaoVidro("Tentar de novo", Lucide.RefreshCw) { motor.tentarDeNovo(context) }
                             }
                         }
-                    } else if (pausado) {
-                        Box(
-                            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
-                                .clickable { motor.alternarPausa() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier.size(50.dp).clip(CircleShape).background(W4.Glass).border(1.dp, W4.BorderStrong, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) { LucideIcon(Lucide.Play, W4.Text, size = 22.dp, preenchido = true) }
-                        }
+                    } else {
+                        ControlesPrevia(
+                            visivel = controles || pausado,
+                            pausado = pausado,
+                            mudo = mudo,
+                            onEsconder = { if (!pausado) controles = false },
+                            onPausa = { motor.alternarPausa(); toqueControles++ },
+                            onMudo = { motor.alternarMudo(); toqueControles++ },
+                            onTelaCheia = { controles = false; abrirTelaCheia() },
+                        )
                     }
                     // selo AO VIVO discreto no canto superior esquerdo do vídeo
                     Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
@@ -849,4 +862,52 @@ private fun PainelAvisoAoVivo(icone: List<String>, titulo: String, detalhe: Stri
         Spacer(Modifier.height(4.dp))
         Text(detalhe, color = W4.TextMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
+}
+
+/**
+ * Controles por cima da prévia, no jeito do YouTube: um toque no vídeo mostra, outro toque (ou 3 s parado) esconde.
+ * Botão grande de pausar/continuar no meio; som e tela cheia nos cantos de baixo.
+ */
+@Composable
+private fun ControlesPrevia(
+    visivel: Boolean,
+    pausado: Boolean,
+    mudo: Boolean,
+    onEsconder: () -> Unit,
+    onPausa: () -> Unit,
+    onMudo: () -> Unit,
+    onTelaCheia: () -> Unit,
+) {
+    AnimatedVisibility(visivel, enter = fadeIn(tween(150)), exit = fadeOut(tween(250)), modifier = Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onEsconder),
+        ) {
+            Box(
+                Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape).background(W4.Glass)
+                    .border(1.dp, W4.BorderStrong, CircleShape).clickable(onClick = onPausa),
+                contentAlignment = Alignment.Center,
+            ) {
+                LucideIcon(
+                    if (pausado) Lucide.Play else Lucide.Pause, W4.Text, size = 24.dp, preenchido = true,
+                    descricao = if (pausado) "Continuar" else "Pausar",
+                )
+            }
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BotaoCantoPrevia(if (mudo) Lucide.VolumeX else Lucide.Volume2, if (mudo) "Ativar som" else "Mudo", onMudo)
+                Spacer(Modifier.weight(1f))
+                BotaoCantoPrevia(Lucide.Maximize, "Tela cheia", onTelaCheia)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotaoCantoPrevia(icone: List<String>, descricao: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { LucideIcon(icone, W4.Text, size = 20.dp, descricao = descricao) }
 }

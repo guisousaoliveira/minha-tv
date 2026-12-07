@@ -124,6 +124,11 @@ class PlayerActivity : ComponentActivity() {
     private var firstButton: View? = null
     /** Beta: estado da tela nova do player (null no app oficial, que segue com as Views de sempre). */
     private var v2: PlayerV2Estado? = null
+    // Legendas só com alguma legenda; Áudio só com mais de um idioma para escolher (com um só, o botão não faz nada)
+    private var btnLegendas: View? = null
+    private var btnAudio: View? = null
+    private var temLegendas = false
+    private var temAudios = false
     /** Ouvintes guardados para tirar do player da prévia do Ao vivo quando ele for devolvido. */
     private var ouvinte: Player.Listener? = null
     private var analytics: androidx.media3.exoplayer.analytics.AnalyticsListener? = null
@@ -412,6 +417,9 @@ class PlayerActivity : ComponentActivity() {
             override fun onTracksChanged(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, tracks: androidx.media3.common.Tracks) {
                 fun count(type: Int) = tracks.groups.filter { it.type == type }.sumOf { it.length }
                 val p = playing ?: current
+                temLegendas = count(C.TRACK_TYPE_TEXT) > 0
+                temAudios = count(C.TRACK_TYPE_AUDIO) > 1
+                runOnUiThread { mostrarBotoesFaixas() }
                 android.util.Log.i("MinhaTV", "player: faixas de áudio ${count(C.TRACK_TYPE_AUDIO)}, legendas ${count(C.TRACK_TYPE_TEXT)} · versão escolhida ${Repository.versionFor(current)}, versão do item ${Repository.versionOf(p) ?: "?"}")
             }
 
@@ -1043,6 +1051,13 @@ class PlayerActivity : ComponentActivity() {
         queueVersion = PlaybackQueue.version
     }
 
+    /** Esconde Legendas/Áudio quando o vídeo não tem o que escolher (as faixas chegam depois que o vídeo abre). */
+    private fun mostrarBotoesFaixas() {
+        btnLegendas?.visibility = if (temLegendas) View.VISIBLE else View.GONE
+        btnAudio?.visibility = if (temAudios) View.VISIBLE else View.GONE
+        v2?.let { it.temLegendas = temLegendas; it.temAudios = temAudios }
+    }
+
     // ---------------- Menu de opções ----------------
 
     private fun showOptions() {
@@ -1050,8 +1065,8 @@ class PlayerActivity : ComponentActivity() {
         val fav = current.url in Repository.favorites.value
         val options = mutableListOf<Pair<PlayerControls.Choice, () -> Unit>>()
         if (isLive) options += PlayerControls.Choice("Canais", current.group) to { channelsPanel() }
-        options += PlayerControls.Choice("Legendas") to { pickTrack(C.TRACK_TYPE_TEXT) }
-        options += PlayerControls.Choice("Áudio") to { pickTrack(C.TRACK_TYPE_AUDIO) }
+        if (temLegendas) options += PlayerControls.Choice("Legendas") to { pickTrack(C.TRACK_TYPE_TEXT) }
+        if (temAudios) options += PlayerControls.Choice("Áudio") to { pickTrack(C.TRACK_TYPE_AUDIO) }
         options += PlayerControls.Choice("Formato da tela", resizeName(playerView.resizeMode)) to { resizePanel() }
         if (!isLive) options += PlayerControls.Choice("Velocidade", speedName(exo.playbackParameters.speed)) to { speedDialog() }
         options += PlayerControls.Choice("Trocar fonte", if (sources.size > 1) "Fonte ${sourceIndex + 1} de ${sources.size}" else "Só tem uma") to { sourceDialog() }
@@ -1165,8 +1180,9 @@ class PlayerActivity : ComponentActivity() {
             left += c.iconButton(IconDrawable.Kind.FWD10, "Avançar 10 segundos") { seekBy(10_000) }
         }
         val right = mutableListOf<View>()
-        right += c.textButton("Legendas") { pickTrack(C.TRACK_TYPE_TEXT) }
-        right += c.textButton("Áudio") { pickTrack(C.TRACK_TYPE_AUDIO) }
+        btnLegendas = c.textButton("Legendas") { pickTrack(C.TRACK_TYPE_TEXT) }.also { right += it }
+        btnAudio = c.textButton("Áudio") { pickTrack(C.TRACK_TYPE_AUDIO) }.also { right += it }
+        mostrarBotoesFaixas()
         // "Versão" só aparece quando o título tem Dublado e Legendado (ver updateButtons)
         btnVersion = if (isLive) null else c.textButton("Versão") { versionPanel() }.also { right += it }
         btnSource = c.textButton("Fonte") { sourceDialog() }.also { right += it }
@@ -1509,6 +1525,7 @@ class PlayerActivity : ComponentActivity() {
     private fun montarV2(root: FrameLayout) {
         val estado = PlayerV2Estado()
         v2 = estado
+        mostrarBotoesFaixas()
         controls.ponte = object : PlayerControls.Ponte {
             // com os controles na tela, o aviso de carregando some (ficava atrás do botão de play); volta quando eles saem
             override fun mostrar() { estado.visivel = true }

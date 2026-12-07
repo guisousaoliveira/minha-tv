@@ -24,7 +24,8 @@ import java.io.InterruptedIOException
  *
  * Cada quadro (PES) é segurado até o próximo começar: se a conexão fechar no meio de um quadro, esse quadro cortado
  * é descartado e vem inteiro no pacote seguinte. Para não baixar o mesmo trecho várias vezes, o próximo pedido espera
- * o servidor juntar conteúdo novo (até 20 s depois do pedido anterior, sempre antes de acabar o que já está guardado).
+ * o servidor juntar conteúdo novo (até 15 s depois do pedido anterior, com folga antes de acabar o que está guardado),
+ * e se o servidor recusar o pedido (502) tenta de novo na hora.
  *
  * Se o que chega não parecer .ts, só repassa os bytes, sem mexer.
  */
@@ -175,14 +176,27 @@ class CosturaTs(private val upstream: DataSource) : DataSource {
             return false
         }
         try { upstream.close() } catch (_: IOException) {}
-        val esperar = (span - 8_000L).coerceIn(0L, 20_000L)
+        // pede com folga (~15 s antes de acabar o que está guardado): se o servidor recusar (502, visto no ESPN 4K),
+        // ainda dá tempo de tentar de novo sem a imagem parar
+        val esperar = (span - 15_000L).coerceIn(0L, 15_000L)
         val ate = abertoEm + esperar
         val pausa = maxOf(ate - SystemClock.elapsedRealtime(), if (novos == 0) 1_500L else 0L)
         android.util.Log.i("MinhaTV", "costura: pacote de ${span / 1000} s acabou ($novos quadros novos), próximo em ${pausa / 1000} s")
         if (pausa > 0) try { Thread.sleep(pausa) } catch (e: InterruptedException) {
             Thread.currentThread().interrupt(); throw InterruptedIOException("cancelado")
         }
-        abrir()
+        // o servidor às vezes recusa o pedido (502) e aceita logo depois: tenta de novo aqui, sem avisar o player
+        var tentativa = 0
+        while (true) {
+            try { abrir(); break } catch (e: IOException) {
+                if (e is InterruptedIOException || ++tentativa >= 10) throw e
+                android.util.Log.w("MinhaTV", "costura: servidor recusou o próximo pacote (${e.javaClass.simpleName}), tentando de novo ($tentativa)")
+                try { upstream.close() } catch (_: IOException) {}
+                try { Thread.sleep(800) } catch (ie: InterruptedException) {
+                    Thread.currentThread().interrupt(); throw InterruptedIOException("cancelado")
+                }
+            }
+        }
         return true
     }
 

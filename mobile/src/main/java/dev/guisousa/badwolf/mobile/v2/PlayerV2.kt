@@ -127,6 +127,9 @@ class PlayerV2Estado {
     var versao by mutableStateOf<String?>(null)
     var naLista by mutableStateOf(false)
     var temEpisodios by mutableStateOf(false)
+    /** Só mostra Legendas/Áudio quando há legenda / mais de um áudio para escolher. */
+    var temLegendas by mutableStateOf(false)
+    var temAudios by mutableStateOf(false)
     var temAnterior by mutableStateOf(false)
     /** null = não tem próximo; senão o texto do botão ("Próximo episódio" / "Próxima temporada"). */
     var proximo by mutableStateOf<String?>(null)
@@ -379,8 +382,8 @@ private fun Baixo(estado: PlayerV2Estado, acoes: PlayerV2Acoes, modifier: Modifi
             ) {
                 if (estado.aoVivo) PilulaVidro("Canais", Lucide.Tv, acoes.canais)
                 if (estado.temEpisodios) PilulaVidro("Episódios", Lucide.ListVideo, acoes.episodios)
-                PilulaVidro("Legendas", Lucide.Captions, acoes.legendas)
-                PilulaVidro("Áudio", Lucide.Volume2, acoes.audio)
+                if (estado.temLegendas) PilulaVidro("Legendas", Lucide.Captions, acoes.legendas)
+                if (estado.temAudios) PilulaVidro("Áudio", Lucide.Volume2, acoes.audio)
                 estado.versao?.let { PilulaVidro(it, Lucide.Languages, acoes.versao) }
                 PilulaVidro("Tela", Lucide.Maximize, acoes.tela)
                 if (!estado.aoVivo) PilulaVidro("Velocidade", Lucide.Gauge, acoes.velocidade)
