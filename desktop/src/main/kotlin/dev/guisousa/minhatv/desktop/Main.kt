@@ -228,7 +228,7 @@ private fun App(nav: Nav) {
                         PlayerScreen()
                     } else {
                         // telas novas (W4LLE) ocupam a janela toda, com a barra lateral e o topo flutuando por cima
-                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS)) || top is Route.MovieDetails || top is Route.ShowDetails
+                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS)) || top is Route.MovieDetails || top is Route.ShowDetails || top is Route.Tmdb
                         Box(
                             Modifier.fillMaxSize().then(
                                 if (telaV2) Modifier else Modifier.padding(start = 84.dp, top = 72.dp),
@@ -237,6 +237,7 @@ private fun App(nav: Nav) {
                             when (top) {
                                 is Route.MovieDetails -> DetalhesFilmeDesktop(top.e, onOpacidadeTopo = { opacidadeTopo = it })
                                 is Route.ShowDetails -> DetalhesSerieDesktop(top.s, onOpacidadeTopo = { opacidadeTopo = it })
+                                is Route.Tmdb -> dev.guisousa.minhatv.desktop.v2.DetalhesTmdbDesktop(top.t, onOpacidadeTopo = { opacidadeTopo = it })
                                 is Route.Category -> CategoryScreen(top)
                                 else -> when (nav.tab) {
                                     Tab.HOME -> HomeV2(onOpacidadeTopo = { opacidadeTopo = it })

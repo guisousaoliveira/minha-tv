@@ -362,7 +362,8 @@ private fun HeroConteudoDesktop(it: TmdbCore.Item, pos: Int, abrir: (TmdbCore.It
         }
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BotaoPrimario("Assistir", Lucide.Play) { abrir(it) }
+            // igual ao site (heroReleased): quem ainda não estreou mostra "Em breve" no lugar do Assistir
+            if (lancado(it.data)) BotaoPrimario("Assistir", Lucide.Play) { abrir(it) } else EmBreve()
             BotaoIconeVidro(Lucide.Info, "Ver detalhes", size = 48.dp) { abrir(it) }
             BotaoIconeVidro(
                 if (naLista) Lucide.Check else Lucide.Plus,
@@ -592,39 +593,11 @@ internal fun AvisoDesktop(titulo: String, detalhe: String) {
     }
 }
 
-/** Abre um título do TMDB: procura no catálogo, depois no Fenix (filmes), senão avisa que não está disponível. */
+/**
+ * Abre um título do TMDB: se está no nosso catálogo, abre a tela dele; senão abre os Detalhes só com o TMDB, que
+ * procura no Fenix e, sem fonte, oferece o site (igual ao celular). Antes um título fora do catálogo dava "não disponível".
+ */
 @Composable
-fun rememberAbrirTitulo(nav: Nav): (TmdbCore.Item) -> Unit {
-    val scope = rememberCoroutineScope()
-    var indisponivel by remember { mutableStateOf<TmdbCore.Item?>(null) }
-    var procurando by remember { mutableStateOf(false) }
-
-    indisponivel?.let { t ->
-        AlertDialog(
-            onDismissRequest = { indisponivel = null },
-            containerColor = W4.Surface,
-            title = { Text("Título não disponível", color = W4.Text, fontWeight = FontWeight.Bold) },
-            text = { Text("Não achamos \"${t.titulo}\" no nosso catálogo nem nas fontes extras agora. Tente de novo mais tarde.", color = W4.TextSecondary) },
-            confirmButton = { TextButton(onClick = { indisponivel = null }) { Text("Ok", color = W4.Text, fontWeight = FontWeight.SemiBold) } },
-        )
-    }
-
-    return remember(nav) {
-        { t: TmdbCore.Item ->
-            val nosso = Repository.porTmdb(t.id, t.serie)
-            when {
-                nosso != null -> nav.open(nosso)
-                procurando -> Unit
-                t.serie -> indisponivel = t
-                else -> {
-                    procurando = true
-                    scope.launch {
-                        val extra = withContext(Dispatchers.IO) { Repository.fenixFilme(t.id, t.titulo, img(t.poster, "w342")) }
-                        procurando = false
-                        if (extra.isNotEmpty()) nav.play(extra.first()) else indisponivel = t
-                    }
-                }
-            }
-        }
-    }
+fun rememberAbrirTitulo(nav: Nav): (TmdbCore.Item) -> Unit = remember(nav) {
+    { t: TmdbCore.Item -> Repository.porTmdb(t.id, t.serie)?.let { nav.open(it) } ?: nav.openTmdb(t) }
 }

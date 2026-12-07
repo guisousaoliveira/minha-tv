@@ -445,7 +445,8 @@ private fun CapaConteudo(it: TmdbCore.Item, sobretitulo: String, abrir: (TmdbCor
         }
         Spacer(Modifier.height(24.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BotaoPrimario("Assistir", Lucide.Play, Modifier.widthIn(min = 160.dp)) { abrir(it) }
+            if (lancado(it.data)) BotaoPrimario("Assistir", Lucide.Play, Modifier.widthIn(min = 160.dp)) { abrir(it) }
+            else EmBreve(Modifier.widthIn(min = 160.dp))
             BotaoVidro("Detalhes", Lucide.Info, Modifier.height(48.dp)) { abrir(it) }
             BotaoIconeVidro(
                 if (naLista) Lucide.Check else Lucide.Plus,

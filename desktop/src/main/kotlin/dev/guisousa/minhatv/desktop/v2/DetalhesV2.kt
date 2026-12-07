@@ -38,7 +38,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -304,6 +306,141 @@ fun DetalhesSerieDesktop(s: Show, onOpacidadeTopo: (Float) -> Unit) {
         secoesTmdb(d, abrir)
         if (d != null) item("info") { PainelDetalhes(d) }
     }
+}
+
+// =====================================================================================================================
+// Título que não está no nosso catálogo (igual ao celular): sempre abre os Detalhes, com o que o TMDB tiver
+// =====================================================================================================================
+
+private const val SITE_W4LLE = "https://w4lle-tv.vercel.app"
+
+/**
+ * Detalhes de um filme ou série que não temos no catálogo. Para filme lançado procura no Fenix (que cobre quase tudo):
+ * achou, "Assistir" toca direto. Não achou, oferece abrir no site W4LLE TV, avisando antes que lá tem anúncios.
+ * Quem ainda não estreou mostra "Em breve" (como no site).
+ */
+@Composable
+fun DetalhesTmdbDesktop(t: TmdbCore.Item, onOpacidadeTopo: (Float) -> Unit) {
+    val nav = LocalNav.current
+    val tipo = if (t.serie) "tv" else "movie"
+    val carga = rememberDetalhes(tipo, t.id)
+    val d = carga?.d
+    val abrir = rememberAbrirTitulo(nav)
+    val aviso = remember { Aviso() }
+    val estreia = d?.data ?: t.data
+    val lancado = lancado(estreia)
+    // série fora do catálogo: o Fenix só tem filmes, então vai direto para o site
+    val fenix by produceState<List<Entry>?>(if (!t.serie && lancado) null else emptyList(), t.id) {
+        if (!t.serie && lancado) value = withContext(Dispatchers.IO) {
+            runCatching { Repository.fenixFilme(t.id, t.titulo, img(t.poster, "w342")) }.getOrDefault(emptyList())
+        }
+    }
+    var avisoNavegador by remember { mutableStateOf(false) }
+    val endereco = if (t.serie) "$SITE_W4LLE/streaming/detalhes/tv/${t.id}" else "$SITE_W4LLE/streaming/assistir/movie/${t.id}"
+
+    if (avisoNavegador) AvisoNavegador(onFechar = { avisoNavegador = false }) {
+        avisoNavegador = false
+        abrirNavegador(endereco)
+    }
+
+    TelaDetalhes(onOpacidadeTopo, aviso) {
+        item("hero") {
+            Hero(
+                fundo = if (carga == null) null else (d?.fundo ?: t.fundo)?.let { img(it, "original") },
+                pronto = carga != null,
+                sobre = listOfNotNull(if (t.serie) "Série" else "Filme", d?.emissoras?.firstOrNull()).joinToString(" · "),
+                logo = d?.logo,
+                titulo = d?.titulo ?: t.titulo,
+                classificacao = d?.classificacao,
+                meta = listOfNotNull(
+                    anoOuEstreia(estreia),
+                    if (t.serie) d?.temporadas?.let { "$it temporada${if (it > 1) "s" else ""}" } else TmdbCore.duracaoTexto(d?.duracao),
+                    d?.generos.orEmpty().take(2).joinToString(", ").ifBlank { null },
+                ),
+                nota = d?.nota ?: t.nota,
+                votos = d?.votos ?: 0,
+                slogan = d?.slogan,
+                sinopse = escolherSinopse(d, t.sinopse.ifBlank { null }),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val achou = fenix
+                    when {
+                        !lancado -> EmBreve()
+                        achou == null -> BotaoVidro("Procurando fontes…", null) {}
+                        achou.isNotEmpty() -> BotaoPrimario("Assistir", Lucide.Play) { nav.play(achou.first()) }
+                        else -> BotaoPrimario("Assistir no navegador", Lucide.ExternalLink) { avisoNavegador = true }
+                    }
+                    d?.trailer?.let { tr -> BotaoVidro("Trailer", Lucide.Film) { abrirYoutube(tr.chave) } }
+                }
+                if (lancado && fenix?.isEmpty() == true) {
+                    Text(
+                        if (t.serie) "Esta série ainda não está no Bad Wolf." else "Este filme ainda não está no Bad Wolf.",
+                        color = W4.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            }
+        }
+        secoesTmdb(d, abrir)
+        if (d != null) item("info") { PainelDetalhes(d) }
+    }
+}
+
+/** Já estreou? Sem data conta como lançado (o site faz igual em isReleased). */
+internal fun lancado(data: String?): Boolean =
+    data.isNullOrBlank() || data.take(10) <= java.time.LocalDate.now().toString()
+
+/** "Em breve" do site (ComingSoon): pílula de vidro sem clique, no lugar do Assistir de quem ainda não estreou. */
+@Composable
+internal fun EmBreve(modifier: Modifier = Modifier, compacto: Boolean = false) {
+    Row(
+        modifier.height(if (compacto) 40.dp else 48.dp).clip(W4.Pill)
+            .background(Color.White.copy(alpha = 0.1f)).border(1.dp, W4.Border, W4.Pill)
+            .padding(horizontal = if (compacto) 18.dp else 26.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LucideIcon(Lucide.Clock, W4.TextSecondary, size = if (compacto) 15.dp else 18.dp)
+        Spacer(Modifier.width(8.dp))
+        Text("Em breve", color = W4.TextSecondary, fontSize = if (compacto) 14.sp else 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** Aviso antes de mandar para o site: ele usa players de terceiros, que mostram anúncios. Dicas para fugir deles. */
+@Composable
+private fun AvisoNavegador(onFechar: () -> Unit, onAbrir: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onFechar,
+        containerColor = W4.Surface,
+        title = { Text("Assistir no navegador", color = W4.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.widthIn(max = 460.dp)) {
+                Text(
+                    "Vamos abrir o site W4LLE TV. Ele usa players de terceiros, que podem mostrar anúncios e abrir outras abas.",
+                    color = W4.TextSecondary, fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                Text("Para evitar os anúncios:", color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                listOf(
+                    "Use o navegador Brave, que já bloqueia os anúncios, ou instale a extensão uBlock Origin no seu navegador.",
+                    "Se abrir outra aba ou janela sozinha, é só fechar e voltar para o site.",
+                    "Não baixe nada, não aceite notificações e não acredite em avisos de vírus ou de prêmio.",
+                    "Se o play não começar de primeira, clique nele de novo.",
+                ).forEach { dica ->
+                    Row(Modifier.padding(top = 4.dp)) {
+                        Text("•", color = W4.TextSecondary, fontSize = 14.sp, modifier = Modifier.width(16.dp))
+                        Text(dica, color = W4.TextSecondary, fontSize = 14.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onAbrir) { Text("Abrir site", color = W4.Text, fontWeight = FontWeight.SemiBold) } },
+        dismissButton = { TextButton(onClick = onFechar) { Text("Cancelar", color = W4.TextSecondary) } },
+    )
+}
+
+/** Abre no navegador padrão do Windows (é a pessoa quem escolhe usar o Brave como padrão). */
+private fun abrirNavegador(url: String) {
+    runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
 }
 
 // =====================================================================================================================

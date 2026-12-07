@@ -16,6 +16,8 @@ enum class Tab(val title: String) { HOME("Início"), LIVE("Ao vivo"), MOVIES("Fi
 sealed class Route {
     data class MovieDetails(val e: Entry) : Route()
     data class ShowDetails(val s: Show) : Route()
+    /** Título do TMDB que não está no nosso catálogo (Detalhes só com o que o TMDB tiver). */
+    data class Tmdb(val t: dev.guisousa.minhatv.core.TmdbCore.Item) : Route()
     data class Category(val type: ContentType, val group: String?, val title: String) : Route()
     data object Player : Route()
 }
@@ -54,6 +56,7 @@ class Nav(val player: PlayerController) {
 
     fun openMovie(e: Entry) = push(Route.MovieDetails(e))
     fun openShow(s: Show) = push(Route.ShowDetails(s))
+    fun openTmdb(t: dev.guisousa.minhatv.core.TmdbCore.Item) = push(Route.Tmdb(t))
 
     /** Abre qualquer coisa: filme → detalhes, série → detalhes, canal/episódio → player. */
     fun open(item: Any) {
