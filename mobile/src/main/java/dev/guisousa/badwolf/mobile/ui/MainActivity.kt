@@ -71,6 +71,8 @@ import dev.guisousa.badwolf.mobile.v2.BuscaV2
 import dev.guisousa.badwolf.mobile.v2.CatalogoV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesFilmeV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesSerieV2
+import dev.guisousa.minhatv.core.TmdbCore
+import dev.guisousa.badwolf.mobile.v2.DetalhesTmdbV2
 import dev.guisousa.badwolf.mobile.v2.PessoaV2
 import dev.guisousa.badwolf.mobile.v2.HomeV2
 import dev.guisousa.badwolf.mobile.v2.ListaV2
@@ -87,6 +89,8 @@ import kotlinx.coroutines.launch
 sealed interface Dest {
     data class Movie(val e: Entry) : Dest
     data class Series(val s: Show) : Dest
+    /** Filme ou série que não está no nosso catálogo (só o que o TMDB sabe dele). */
+    data class Tmdb(val t: TmdbCore.Item) : Dest
     /** Página de um ator/diretor (nome e foto já aparecem enquanto o resto carrega). */
     data class Person(val id: Long, val nome: String, val foto: String?) : Dest
     data object Search : Dest
@@ -99,6 +103,7 @@ class Nav {
     val stack = mutableStateListOf<Dest>()
     fun openMovie(e: Entry) { stack += Dest.Movie(e) }
     fun openShow(s: Show) { stack += Dest.Series(s) }
+    fun openTmdb(t: TmdbCore.Item) { stack += Dest.Tmdb(t) }
     fun openPerson(id: Long, nome: String, foto: String?) { stack += Dest.Person(id, nome, foto) }
     fun openSearch() { if (stack.lastOrNull() != Dest.Search) stack += Dest.Search }
     fun openAuth() { if (stack.lastOrNull() != Dest.Auth) stack += Dest.Auth }
@@ -213,6 +218,7 @@ private fun App() {
                         when (d) {
                             is Dest.Movie -> DetalhesFilmeV2(d.e, nav)
                             is Dest.Series -> DetalhesSerieV2(d.s, nav)
+                            is Dest.Tmdb -> DetalhesTmdbV2(d.t, nav)
                             is Dest.Person -> PessoaV2(d.id, d.nome, d.foto, nav)
                             Dest.Search -> BuscaV2(nav)
                             Dest.Auth -> AuthV2(isOnboarding = false, onDone = { nav.back() })

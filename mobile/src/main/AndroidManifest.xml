@@ -6,6 +6,11 @@
     <!-- atualização do app pelo GitHub (Ajustes > Atualização automática) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- saber se o Brave está instalado: "Assistir no navegador" abre nele, que já bloqueia os anúncios do site -->
+    <queries>
+        <package android:name="com.brave.browser" />
+    </queries>
+
     <application
         android:name=".BadWolfApp"
         android:allowBackup="true"

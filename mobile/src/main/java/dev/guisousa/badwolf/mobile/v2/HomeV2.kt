@@ -300,7 +300,10 @@ internal fun HeroTexto(it: TmdbCore.Item, rotulo: String, abrir: (TmdbCore.Item)
         // no celular o site usa: Assistir ocupando a largura toda e, embaixo, dois botões redondos (Detalhes e Minha lista)
         Spacer(Modifier.height(12.dp))
         Column(Modifier.widthIn(max = 340.dp).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            BotaoPrimario("Assistir", Lucide.Play, Modifier.fillMaxWidth(), compacto = true) { abrir(it) }
+            // igual ao site (heroReleased): quem ainda não estreou mostra "Em breve" no lugar do Assistir
+            val hoje = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) }
+            if (it.data != null && it.data!!.take(10) > hoje) EmBreve(Modifier.fillMaxWidth(), compacto = true)
+            else BotaoPrimario("Assistir", Lucide.Play, Modifier.fillMaxWidth(), compacto = true) { abrir(it) }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 BotaoRedondo(Lucide.Info, "Ver detalhes") { abrir(it) }
@@ -496,40 +499,15 @@ internal fun Aviso(texto: String, detalhe: String) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Abrir um título do TMDB: nosso catálogo, depois o Fenix, senão "Título não disponível"
+// Abrir um título do TMDB: nosso catálogo, senão os Detalhes do TMDB (que procuram no Fenix ou mandam ao site)
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * Todo título abre os Detalhes. Se está no nosso catálogo, a tela de sempre; se não, [DetalhesTmdbV2], que procura
+ * no Fenix e, se não achar, oferece assistir no site W4LLE TV. Antes o filme tocava direto (sem mostrar a sinopse) ou
+ * aparecia "Título não disponível".
+ */
 @Composable
-fun rememberAbrirTitulo(nav: Nav): (TmdbCore.Item) -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var indisponivel by remember { mutableStateOf<TmdbCore.Item?>(null) }
-    var procurando by remember { mutableStateOf(false) }
-    indisponivel?.let { t ->
-        AlertDialog(
-            onDismissRequest = { indisponivel = null },
-            containerColor = W4.Surface,
-            title = { Text("Título não disponível", color = W4.Text, fontWeight = FontWeight.Bold) },
-            text = { Text("Não achamos \"${t.titulo}\" no nosso catálogo nem nas fontes extras agora. Tente de novo mais tarde.", color = W4.TextSecondary) },
-            confirmButton = { TextButton(onClick = { indisponivel = null }) { Text("Ok", color = W4.Text, fontWeight = FontWeight.SemiBold) } },
-        )
-    }
-    return remember(nav) {
-        { t: TmdbCore.Item ->
-            val nosso = Repository.porTmdb(t.id, t.serie)
-            when {
-                nosso != null -> nav.open(nosso)
-                procurando -> Unit
-                t.serie -> indisponivel = t
-                else -> {
-                    procurando = true
-                    scope.launch {
-                        val extra = withContext(Dispatchers.IO) { Repository.fenixFilme(t.id, t.titulo, img(t.poster, "w342")) }
-                        procurando = false
-                        if (extra.isNotEmpty()) PlaybackQueue.start(context, extra.take(1), 0) else indisponivel = t
-                    }
-                }
-            }
-        }
-    }
+fun rememberAbrirTitulo(nav: Nav): (TmdbCore.Item) -> Unit = remember(nav) {
+    { t: TmdbCore.Item -> Repository.porTmdb(t.id, t.serie)?.let { nav.open(it) } ?: nav.openTmdb(t) }
 }
