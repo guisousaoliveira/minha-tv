@@ -395,7 +395,12 @@ internal fun TituloSecaoDesktop(texto: String, topo: Dp = 36.dp) {
 }
 
 @Composable
-internal fun FileiraTmdbDesktop(f: FileiraDesktop, abrir: (TmdbCore.Item) -> Unit, topo: Dp = 36.dp) {
+internal fun FileiraTmdbDesktop(
+    f: FileiraDesktop,
+    abrir: (TmdbCore.Item) -> Unit,
+    topo: Dp = 36.dp,
+    onVerTudo: (() -> Unit)? = null, // nas abas Filmes/Séries, leva para a grade completa do gênero
+) {
     val itens by produceState<List<TmdbCore.Item>?>(null, f.caminho) {
         value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.lista(f.caminho) }.getOrDefault(emptyList()) }
             .filter { it.poster != null }.let { if (f.top10) it.take(10) else it }
@@ -409,7 +414,24 @@ internal fun FileiraTmdbDesktop(f: FileiraDesktop, abrir: (TmdbCore.Item) -> Uni
     val sobRow by hoverRow.collectIsHoveredAsState()
 
     Column(Modifier.fillMaxWidth().hoverable(hoverRow)) {
-        TituloSecaoDesktop(f.titulo, topo = topo)
+        if (onVerTudo == null) TituloSecaoDesktop(f.titulo, topo = topo)
+        else Row(
+            Modifier.fillMaxWidth().padding(end = MARGEM_DIR),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TituloSecaoDesktop(f.titulo, topo = topo)
+            val hv = remember { MutableInteractionSource() }
+            val sobV by hv.collectIsHoveredAsState()
+            Row(
+                Modifier.padding(top = topo, bottom = 16.dp).hoverable(hv).pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(interactionSource = hv, indication = null, onClick = onVerTudo),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Ver tudo", color = if (sobV) W4.Text else W4.TextSecondary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                LucideIcon(Lucide.ChevronRight, if (sobV) W4.Text else W4.TextSecondary, size = 15.dp)
+            }
+        }
         Box(Modifier.fillMaxWidth()) {
             LazyRow(
                 state = rowState,
@@ -527,8 +549,8 @@ private fun Top10CardDesktop(numero: Int, it: TmdbCore.Item, onClick: () -> Unit
 }
 
 @Composable
-private fun ContinuarDesktop(itens: List<Entry>, nav: Nav) {
-    TituloSecaoDesktop("Continue Assistindo")
+internal fun ContinuarDesktop(itens: List<Entry>, nav: Nav, titulo: String = "Continue Assistindo") {
+    TituloSecaoDesktop(titulo)
     LazyRow(
         contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR),
         horizontalArrangement = Arrangement.spacedBy(14.dp),

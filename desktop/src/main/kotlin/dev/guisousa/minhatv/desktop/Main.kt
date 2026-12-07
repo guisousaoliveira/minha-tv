@@ -87,6 +87,7 @@ import dev.guisousa.minhatv.desktop.ui.SettingsScreen
 import dev.guisousa.minhatv.desktop.ui.Tab
 import dev.guisousa.minhatv.desktop.ui.VodScreen
 import dev.guisousa.minhatv.desktop.ui.rememberHover
+import dev.guisousa.minhatv.desktop.v2.CatalogoDesktop
 import dev.guisousa.minhatv.desktop.v2.DetalhesFilmeDesktop
 import dev.guisousa.minhatv.desktop.v2.DetalhesSerieDesktop
 import dev.guisousa.minhatv.desktop.v2.HomeV2
@@ -227,7 +228,7 @@ private fun App(nav: Nav) {
                         PlayerScreen()
                     } else {
                         // telas novas (W4LLE) ocupam a janela toda, com a barra lateral e o topo flutuando por cima
-                        val telaV2 = (top == null && nav.tab == Tab.HOME) || top is Route.MovieDetails || top is Route.ShowDetails
+                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS)) || top is Route.MovieDetails || top is Route.ShowDetails
                         Box(
                             Modifier.fillMaxSize().then(
                                 if (telaV2) Modifier else Modifier.padding(start = 84.dp, top = 72.dp),
@@ -240,8 +241,8 @@ private fun App(nav: Nav) {
                                 else -> when (nav.tab) {
                                     Tab.HOME -> HomeV2(onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.LIVE -> LiveScreen()
-                                    Tab.MOVIES -> VodScreen(ContentType.MOVIE)
-                                    Tab.SHOWS -> VodScreen(ContentType.SERIES)
+                                    Tab.MOVIES -> CatalogoDesktop(serie = false, onOpacidadeTopo = { opacidadeTopo = it })
+                                    Tab.SHOWS -> CatalogoDesktop(serie = true, onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.MYLIST -> MyListScreen()
                                     Tab.SEARCH -> SearchScreen()
                                     Tab.SETTINGS -> SettingsScreen()
