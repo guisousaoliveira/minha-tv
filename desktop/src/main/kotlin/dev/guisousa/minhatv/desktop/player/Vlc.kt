@@ -36,9 +36,10 @@ object Vlc {
                 Log.w("VLC embutido não encontrado ($res); procurando o VLC instalado")
             }
             if (!NativeDiscovery().discover()) Log.w("NativeDiscovery não achou o VLC")
+            // DirectSound pausa/retoma na hora sem o engasgo/sobra de áudio do buffer WASAPI (mmdevice) no VLC 3.
             val base = arrayOf(
                 "--quiet", "--no-video-title-show", "--no-osd", "--no-snapshot-preview", "--no-stats",
-                "--no-sub-autodetect-file", "--avcodec-hw=any", "--aout=mmdevice,directsound",
+                "--no-sub-autodetect-file", "--avcodec-hw=any", "--aout=directsound,mmdevice",
             )
             // Filme com áudio Dolby (AC3/E-AC3/DTS): sem isto o VLC manda o som "cru" para a saída (passthrough) e
             // monitor/TV no HDMI que diz aceitar mas não decodifica fica mudo. Assim o VLC sempre decodifica.

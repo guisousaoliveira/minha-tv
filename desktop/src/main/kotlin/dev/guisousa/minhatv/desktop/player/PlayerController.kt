@@ -392,25 +392,8 @@ class PlayerController(
         val p = mp ?: return
         val querPausar = playing
         pausadoPeloUsuario = querPausar
-        if (querPausar) {
-            // corta o som na hora antes de pausar: o buffer do WASAPI no Windows continuava saindo por ~100ms
-            playing = false
-            p.submit {
-                runCatching { p.audio().isMute = true }
-                p.controls().setPause(true)
-            }
-        } else {
-            playing = true
-            val querMudo = muted
-            p.submit {
-                p.controls().setPause(false)
-                // espera a retomada do WASAPI estabilizar antes de reabrir o som (evita estalo/travadinha)
-                if (!querMudo) {
-                    runCatching { Thread.sleep(35) }
-                    if (!pausadoPeloUsuario) runCatching { p.audio().isMute = false }
-                }
-            }
-        }
+        playing = !querPausar
+        p.submit { p.controls().setPause(querPausar) }
     }
     fun seekTo(ms: Long) {
         if (live) return
