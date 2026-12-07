@@ -162,7 +162,7 @@ fun VideoView(player: PlayerController, modifier: Modifier = Modifier, onClick: 
     }
 }
 
-private enum class PainelPlayer { NENHUM, FONTES, AUDIO, LEGENDAS, VERSAO, VELOCIDADE, EPISODIOS }
+private enum class PainelPlayer { NENHUM, FONTES, AUDIO, LEGENDAS, VERSAO, VELOCIDADE, EPISODIOS, CANAIS }
 
 private val VELOCIDADES = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
@@ -555,6 +555,12 @@ fun PlayerScreen() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // Ao vivo: lista dos canais da mesma categoria, para trocar sem sair da tela cheia
+                            if (e?.type == ContentType.LIVE) {
+                                BotaoPilulaPlayer("Canais", Lucide.Tv, ativo = painel == PainelPlayer.CANAIS) {
+                                    painel = if (painel == PainelPlayer.CANAIS) PainelPlayer.NENHUM else PainelPlayer.CANAIS
+                                }
+                            }
                             if (p.allEpisodes.isNotEmpty()) {
                                 BotaoPilulaPlayer("Episódios", Lucide.ListVideo, ativo = painel == PainelPlayer.EPISODIOS) {
                                     painel = if (painel == PainelPlayer.EPISODIOS) PainelPlayer.NENHUM else PainelPlayer.EPISODIOS
@@ -715,6 +721,13 @@ fun PlayerScreen() {
                     PainelPlayer.LEGENDAS -> PainelLegendasLateral(
                         p = p,
                         paddingTopo = paddingTopo,
+                        onFechar = { painel = PainelPlayer.NENHUM },
+                    )
+                    PainelPlayer.CANAIS -> PainelCanaisDesktop(
+                        atual = e,
+                        epg = epg,
+                        paddingTopo = paddingTopo,
+                        onEscolher = { c -> painel = PainelPlayer.NENHUM; if (c.url != e?.url) p.open(c) },
                         onFechar = { painel = PainelPlayer.NENHUM },
                     )
                     PainelPlayer.NENHUM -> {}
@@ -888,6 +901,142 @@ private fun PainelLateralSimples(
             BotaoControlePlayer(Lucide.X, "Fechar", tamanho = 34.dp, iconeTamanho = 17.dp, onClick = onFechar)
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp), content = conteudo)
+    }
+}
+
+/**
+ * Lista de canais da mesma categoria do canal que está tocando (como o "Escolher canal" do site):
+ * logo, nome e o que passa agora no guia; o canal atual fica marcado e a lista já abre nele.
+ */
+@Composable
+private fun PainelCanaisDesktop(
+    atual: Entry?,
+    epg: dev.guisousa.minhatv.data.EpgData,
+    paddingTopo: Dp,
+    onEscolher: (Entry) -> Unit,
+    onFechar: () -> Unit,
+) {
+    val fila by produceState<Pair<List<Entry>, Int>?>(null, atual?.url) {
+        value = atual?.let { Repository.channelQueue(it.url) }
+    }
+    var termo by remember { mutableStateOf("") }
+    val lista = fila?.first.orEmpty()
+    val filtrados = remember(lista, termo) {
+        val t = termo.trim()
+        if (t.isEmpty()) lista else lista.filter { it.name.contains(t, ignoreCase = true) }
+    }
+    val estadoLista = rememberLazyListState()
+    // abre já mostrando o canal atual (com dois acima, para dar contexto)
+    LaunchedEffect(fila) {
+        val i = fila?.second ?: return@LaunchedEffect
+        estadoLista.scrollToItem((i - 2).coerceAtLeast(0))
+    }
+    val agora = remember(fila) { System.currentTimeMillis() }
+
+    Column(
+        Modifier.fillMaxHeight().width(400.dp).background(Color(0xF2111216))
+            .border(1.dp, W4.Border)
+            .clickable(remember { MutableInteractionSource() }, null) {}
+            .padding(top = paddingTopo, bottom = 18.dp, start = 14.dp, end = 14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("CANAIS", color = W4.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+                atual?.group?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = W4.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            BotaoControlePlayer(Lucide.X, "Fechar", tamanho = 34.dp, iconeTamanho = 17.dp, onClick = onFechar)
+        }
+        // campo "Procurar canal..." em pílula
+        Row(
+            Modifier.padding(horizontal = 4.dp).padding(bottom = 12.dp).fillMaxWidth().height(42.dp).clip(W4.Pill)
+                .background(Color.White.copy(alpha = 0.07f)).border(1.dp, W4.Border, W4.Pill)
+                .padding(start = 14.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LucideIcon(Lucide.Search, W4.TextMuted, size = 16.dp)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (termo.isEmpty()) Text("Procurar canal...", color = W4.TextMuted, fontSize = 14.sp, maxLines = 1)
+                androidx.compose.foundation.text.BasicTextField(
+                    value = termo,
+                    onValueChange = { termo = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = W4.Text, fontSize = 14.sp, fontFamily = W4.Inter),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(W4.Action),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (termo.isNotEmpty()) {
+                Box(
+                    Modifier.size(24.dp).clip(CircleShape).pointerHoverIcon(PointerIcon.Hand).clickable { termo = "" },
+                    contentAlignment = Alignment.Center,
+                ) { LucideIcon(Lucide.X, W4.TextMuted, size = 14.dp) }
+            }
+        }
+        when {
+            fila == null -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                Text("Carregando canais...", color = W4.TextMuted, fontSize = 13.sp)
+            }
+            filtrados.isEmpty() -> Column(
+                Modifier.fillMaxWidth().padding(top = 48.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                LucideIcon(Lucide.Search, W4.TextMuted, size = 24.dp)
+                Spacer(Modifier.height(8.dp))
+                Text("Nenhum canal encontrado", color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Tente outro nome.", color = W4.TextMuted, fontSize = 12.5.sp)
+            }
+            else -> LazyColumn(state = estadoLista, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(filtrados, key = { i, c -> "${c.url}:$i" }) { _, c ->
+                    LinhaCanalPainel(c, epg.current(c, agora)?.title, c.url == atual?.url) { onEscolher(c) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinhaCanalPainel(c: Entry, programa: String?, aqui: Boolean, onClick: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val sob by hover.collectIsHoveredAsState()
+    Row(
+        Modifier.fillMaxWidth().clip(W4.RadiusSm)
+            .background(
+                when {
+                    aqui -> Color.White.copy(alpha = 0.12f)
+                    sob -> Color.White.copy(alpha = 0.07f)
+                    else -> Color.Transparent
+                },
+            )
+            .hoverable(hover).pointerHoverIcon(PointerIcon.Hand)
+            .clickable(interactionSource = hover, indication = null, onClick = onClick)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(width = 64.dp, height = 40.dp).clip(W4.RadiusSm).background(Color.Black.copy(alpha = 0.4f))
+                .border(1.dp, Color.White.copy(alpha = 0.06f), W4.RadiusSm),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!c.logo.isNullOrBlank()) {
+                AsyncImage(c.logo, c.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(6.dp))
+            } else {
+                LucideIcon(Lucide.Radio, W4.TextMuted, size = 18.dp)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.name, color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(programa ?: "Sem guia disponível", color = W4.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (aqui) {
+            Spacer(Modifier.width(8.dp))
+            LucideIcon(Lucide.Check, W4.Text, size = 14.dp, traco = 2.8f)
+            Spacer(Modifier.width(4.dp))
+            Text("Agora", color = W4.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
