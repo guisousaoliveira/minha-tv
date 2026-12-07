@@ -16,6 +16,10 @@ data class Ajustes(
     val abrirNoUltimoCanal: Boolean = false,
     /** Ao terminar um episódio, toca o próximo. */
     val proximoEpisodio: Boolean = true,
+    /** Como o vídeo ocupa a tela: 0 = original (faixas pretas), 1 = preencher (corta bordas), 2 = esticar. */
+    val formatoImagem: Int = 0,
+    /** Ao abrir, confere se saiu versão nova e oferece para instalar. */
+    val atualizarSozinho: Boolean = true,
 )
 
 /** Ajustes deste computador (não sincronizam). Arquivo: %APPDATA%\BadWolfTV\ajustes.json */

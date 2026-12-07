@@ -127,7 +127,7 @@ fun main() {
     Thread.setDefaultUncaughtExceptionHandler { t, e -> Log.e("erro na thread ${t.name}", e) }
     setupImages()
     Repository.init()
-    dev.guisousa.minhatv.data.Updater.checkAsync()
+    if (Settings.value.atualizarSozinho) dev.guisousa.minhatv.data.Updater.checkAsync()
     val player = PlayerController()
     player.preparar()
     application {
@@ -235,7 +235,7 @@ private fun App(nav: Nav) {
                         PlayerScreen()
                     } else {
                         // telas novas (W4LLE) ocupam a janela toda, com a barra lateral e o topo flutuando por cima
-                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.LIVE || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS || nav.tab == Tab.SEARCH || nav.tab == Tab.MYLIST)) || top is Route.MovieDetails || top is Route.ShowDetails || top is Route.Tmdb
+                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.LIVE || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS || nav.tab == Tab.SEARCH || nav.tab == Tab.MYLIST || nav.tab == Tab.SETTINGS)) || top is Route.MovieDetails || top is Route.ShowDetails || top is Route.Tmdb
                         Box(
                             Modifier.fillMaxSize().then(
                                 if (telaV2) Modifier else Modifier.padding(start = 84.dp, top = 72.dp),
@@ -253,7 +253,7 @@ private fun App(nav: Nav) {
                                     Tab.SHOWS -> CatalogoDesktop(serie = true, onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.MYLIST -> dev.guisousa.minhatv.desktop.v2.ListaDesktop(onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.SEARCH -> dev.guisousa.minhatv.desktop.v2.BuscaDesktop(onOpacidadeTopo = { opacidadeTopo = it })
-                                    Tab.SETTINGS -> SettingsScreen()
+                                    Tab.SETTINGS -> dev.guisousa.minhatv.desktop.v2.AjustesDesktop(onOpacidadeTopo = { opacidadeTopo = it })
                                 }
                             }
                         }

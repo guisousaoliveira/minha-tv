@@ -128,6 +128,9 @@ object UserLibrary {
 
     fun recentesAoVivo(): List<Entry> = _state.value.recentesAoVivo
 
+    /** Ajustes > Meus dados: apaga Continuar assistindo, canais recentes e marcas de visto (a Minha lista fica). */
+    fun limparHistorico() = edit { it.copy(progresso = emptyMap(), recentesVod = emptyList(), recentesAoVivo = emptyList(), jaAssisti = emptyMap()) }
+
     // ---- Buscas ----
 
     fun buscas(): List<String> = _state.value.buscas

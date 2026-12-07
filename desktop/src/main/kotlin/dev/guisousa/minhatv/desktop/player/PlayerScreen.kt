@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,8 +112,9 @@ import org.jetbrains.skia.SamplingMode
 @Composable
 fun VideoView(player: PlayerController, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, onDoubleClick: (() -> Unit)? = null) {
     val tick = player.frameTick
+    val formato = dev.guisousa.minhatv.data.Settings.state.collectAsState().value.formatoImagem
     Box(
-        modifier.background(W4.BgDeep).then(
+        modifier.clipToBounds().background(W4.BgDeep).then(
             if (onClick != null || onDoubleClick != null)
                 Modifier.combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -128,8 +130,11 @@ fun VideoView(player: PlayerController, modifier: Modifier = Modifier, onClick: 
             player.frames.withFront { bmp ->
                 val w = bmp.width.toFloat(); val h = bmp.height.toFloat()
                 if (w <= 0 || h <= 0) return@withFront
-                val s = minOf(size.width / w, size.height / h)
-                val dw = w * s; val dh = h * s
+                // formato da imagem (Ajustes): 0 = original com faixas, 1 = preencher cortando as bordas, 2 = esticar
+                val sx = size.width / w; val sy = size.height / h
+                val s = if (formato == 1) maxOf(sx, sy) else minOf(sx, sy)
+                val dw = if (formato == 2) size.width else w * s
+                val dh = if (formato == 2) size.height else h * s
                 val x = (size.width - dw) / 2; val y = (size.height - dh) / 2
                 val img = Image.makeFromBitmap(bmp)
                 // ampliando usa cúbica (Mitchell), reduzindo usa linear
