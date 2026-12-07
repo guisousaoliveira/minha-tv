@@ -122,7 +122,6 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
     val watched by Repository.watched.collectAsState()
     val recents by LocalStore.recentsVersion.collectAsState()
     val versoes = remember(e.url) { Repository.movieVersions(e) }
-    var versao by remember(e.url) { mutableStateOf(Repository.versionFor(e)) }
     val resume = remember(e.url, recents) { Repository.getResume(e.url) }
     val duracao = remember(e.url, recents) { Repository.getDuration(e.url) }
     val ficha = load("ficha", e.url) { Repository.movieInfo(e) }
@@ -164,6 +163,7 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                         posicao = resume,
                         duracao = duracao,
                     ) { PlaybackQueue.start(context, listOf(e), 0) }
+                    // Dublado/Legendado fica só dentro do player, como nos streamings (e a tela ganha espaço)
                     Acoes(
                         listOfNotNull(
                             Acao(Lucide.RotateCcw, "Do início") { Repository.clearResume(e.url); PlaybackQueue.start(context, listOf(e), 0) }
@@ -177,13 +177,6 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                                 if (visto) Repository.unmarkWatched(e.url) else Repository.markWatched(e.url)
                                 avisar(context, if (visto) "Desmarcado como visto" else "Marcado como visto")
                             },
-                            // Dublado/Legendado: só quando o filme tem as duas versões
-                            Acao(Lucide.Languages, Repository.versionName(versao)) {
-                                val nova = if (versao == Repository.DUB) Repository.LEG else Repository.DUB
-                                versao = nova
-                                Repository.setVersionFor(e, nova)
-                                avisar(context, "Versão: ${Repository.versionName(nova)}")
-                            }.takeIf { versoes.size >= 2 },
                             Acao(Lucide.Share2, "Compartilhar") { compartilhar(context, titulo, "movie", tmdbId) },
                         ),
                     )
@@ -279,22 +272,13 @@ fun DetalhesSerieV2(show: Show, nav: Nav) {
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
-                    val versoes = result?.versions.orEmpty()
+                    // Dublado/Legendado fica só dentro do player, como nos streamings (e a tela ganha espaço)
                     Acoes(
                         listOfNotNull(
                             d?.trailer?.let { t -> Acao(Lucide.Film, "Trailer") { abrirYoutube(context, t.chave) } },
                             Acao(if (naLista) Lucide.Check else Lucide.Plus, "Minha lista", ativo = naLista) {
                                 val agora = Repository.toggleShowFavorite(show, alvo?.url)
                                 avisar(context, if (agora) "Adicionado à Minha lista" else "Removido da Minha lista")
-                            },
-                            alvo?.takeIf { versoes.size >= 2 }?.let { a ->
-                                val v = Repository.versionFor(a)
-                                Acao(Lucide.Languages, Repository.versionName(v)) {
-                                    val nova = if (v == Repository.DUB) Repository.LEG else Repository.DUB
-                                    Repository.setVersionFor(a, nova)
-                                    avisar(context, "Versão: ${Repository.versionName(nova)}")
-                                    tentativa++ // refaz a lista para os episódios virem na versão escolhida
-                                }
                             },
                             Acao(Lucide.Share2, "Compartilhar") { compartilhar(context, titulo, "tv", tmdbId) },
                         ),
