@@ -67,6 +67,7 @@ internal fun criarExoPlayer(context: Context, live: Boolean): ExoPlayer {
         .build()
     // TVs que trocam a taxa de quadros sem piscar passam a mostrar filme 24 fps sem "tremidas"
     exo.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+    // versão de teste: registra cada passo do player (carregamentos, erros, estados) para achar travamentos
     return exo
 }
 
@@ -163,8 +164,18 @@ object MotorAoVivo {
     private var ultimoTocandoEm = 0L
     private var pendente: Runnable? = null
     private val janela = androidx.media3.common.Timeline.Window()
+    /** Fontes .ts que vêm em pedaços de ~40 s: pede o próximo antes de acabar (ver [EmendaAoVivo]). */
+    private val emenda = EmendaAoVivo()
 
     private val ouvinte = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return
+            // entrou no próximo pedaço: a posição volta a zero, então o vigia recomeça a contar
+            exo?.let { emenda.aposTroca(it) }
+            ultimaPos = -1L
+            paradoMs = 0L
+        }
+
         override fun onRenderedFirstFrame() {
             primeiraImagem = true
         }
@@ -294,6 +305,8 @@ object MotorAoVivo {
         val fonteIdx: Int,
         val usandoHls: Boolean,
         val primeiraImagem: Boolean,
+        /** Monta o próximo pedaço da fonte que está tocando (fontes .ts em pedaços). */
+        val montar: (() -> androidx.media3.exoplayer.source.MediaSource)?,
     )
 
     /**
@@ -324,14 +337,19 @@ object MotorAoVivo {
         p.removeListener(ouvinte)
         p.volume = 1f
         p.playWhenReady = true
-        return Emprestimo(p, fontes, fonteIdx, usandoHls, primeiraImagem)
+        return Emprestimo(p, fontes, fonteIdx, usandoHls, primeiraImagem, emenda.montar)
     }
 
     /**
      * A tela cheia fechou. [p] é o player emprestado (ou null, se ela usou um próprio); [c], [lista] e [idx] dizem o
      * que estava tocando, para a prévia continuar no mesmo canal (mesmo que tenha trocado na tela cheia).
      */
-    fun devolver(p: ExoPlayer?, c: Entry?, lista: List<Entry>, idx: Int, hls: Boolean, imagem: Boolean) {
+    fun devolver(
+        p: ExoPlayer?, c: Entry?, lista: List<Entry>, idx: Int, hls: Boolean, imagem: Boolean,
+        montar: (() -> androidx.media3.exoplayer.source.MediaSource)? = null,
+    ) {
+        // a tela cheia pode ter trocado de fonte: os próximos pedaços passam a vir da que ela deixou tocando
+        emenda.zerar(montar)
         naTelaCheia = false
         emprestavel = false
         if (p != null && p === exo) {
@@ -414,10 +432,10 @@ object MotorAoVivo {
                 return super.getRetryDelayMsFor(info)
             }
         }
-        // leitor de .ts que acha os quadros mesmo em transmissão sem marcação
-        val ts = DefaultExtractorsFactory().setTsExtractorFlags(
-            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
-        )
+        // leitor de .ts: aceita começar em quadro-chave sem marcação de IDR. Sem FLAG_DETECT_ACCESS_UNITS de
+        // propósito: com ela o leitor partia errado o vídeo dos canais em pedaços (ESPN, Chapolin...) e a imagem
+        // parava no meio de cada pedaço com o som seguindo
+        val ts = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val item = MediaItem.Builder()
             .setUri(url)
             .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1.0f).setMaxPlaybackSpeed(1.04f).build())
@@ -428,7 +446,9 @@ object MotorAoVivo {
                 }
             }
             .build()
-        p.setMediaSource(DefaultMediaSourceFactory(base, ts).setLoadErrorHandlingPolicy(politica).createMediaSource(item))
+        val fabrica = DefaultMediaSourceFactory(base, ts).setLoadErrorHandlingPolicy(politica)
+        emenda.zerar { fabrica.createMediaSource(item) }
+        p.setMediaSource(fabrica.createMediaSource(item))
         p.prepare()
         p.volume = if (mudo) 0f else 1f
         p.playWhenReady = !pausado
@@ -502,6 +522,11 @@ object MotorAoVivo {
                     android.util.Log.w("MinhaTV", "prévia: 12 s sem imagem, próxima fonte")
                     proximaOuRodada()
                 }
+                return
+            }
+            if (emenda.conferir(p) == EmendaAoVivo.Acao.REABRIR) {
+                ultimaPos = -1L; paradoMs = 0L
+                if (!reabrir()) proximaOuRodada()
                 return
             }
             val tl = p.currentTimeline

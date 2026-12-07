@@ -203,6 +203,8 @@ class PlayerActivity : ComponentActivity() {
     private var livePos = -1L
     private var liveStillMs = 0L
     private val tlWindow = androidx.media3.common.Timeline.Window()
+    /** Fontes .ts que vêm em pedaços de ~40 s: pede o próximo antes de acabar (ver [EmendaAoVivo]). */
+    private val emenda = EmendaAoVivo()
 
     /** Bytes de vídeo que chegaram da internet (para saber se o servidor está respondendo, mesmo devagar). */
     private val bytesIn = java.util.concurrent.atomic.AtomicLong()
@@ -265,6 +267,11 @@ class PlayerActivity : ComponentActivity() {
     /** A cada 2 s: se deveria estar tocando e a posição não andou mais de 0,5 s por 12 s, reabre a mesma fonte. */
     private fun liveWatch(exo: ExoPlayer) {
         if (!firstFrame) return // quem cuida da abertura é o vigia da primeira imagem
+        if (emenda.conferir(exo) == EmendaAoVivo.Acao.REABRIR) {
+            livePos = -1L; liveStillMs = 0
+            if (!reopenSame("O vídeo travou, reconectando…")) nextOrRound(frozen = true)
+            return
+        }
         val tl = exo.currentTimeline
         val offset = if (tl.isEmpty) 0L else tl.getWindow(exo.currentMediaItemIndex, tlWindow).positionInFirstPeriodMs.coerceAtLeast(0)
         val pos = exo.currentPosition + offset
@@ -417,6 +424,14 @@ class PlayerActivity : ComponentActivity() {
         playerView.player = exo
         ouvinte = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = handleError(error)
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (!isLive) return
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return
+                // entrou no próximo pedaço da fonte: a posição volta a zero, então o vigia recomeça a contar
+                emenda.aposTroca(exo)
+                livePos = -1L; liveStillMs = 0
+            }
 
             override fun onRenderedFirstFrame() {
                 firstFrame = true
@@ -672,6 +687,7 @@ class PlayerActivity : ComponentActivity() {
         sourceIndex = emp.fonteIdx.coerceIn(0, sources.lastIndex)
         playing = sources[sourceIndex]
         usingHlsVariant = emp.usandoHls
+        emenda.zerar(emp.montar)
         if (emp.usandoHls) tsFailed += sources[sourceIndex].url
         firstFrame = emp.primeiraImagem
         sourcePlayed = firstFrame
@@ -723,10 +739,13 @@ class PlayerActivity : ComponentActivity() {
     private val tsFailed = HashSet<String>()
     private var usingHlsVariant = false
 
-    /** Leitor de .ts que acha os quadros mesmo em transmissão sem marcação (canais que pareciam presos carregando). */
+    /**
+     * Leitor de .ts que aceita começar em quadro-chave sem marcação de IDR. Sem FLAG_DETECT_ACCESS_UNITS de propósito:
+     * com ela o leitor partia errado o vídeo dos canais em pedaços (ESPN, Chapolin...) e a imagem parava no meio de cada
+     * pedaço com o som seguindo. Igual ao [MotorAoVivo].
+     */
     private fun leitorTs() = androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(
-        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
-            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
+        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
     )
 
     /** http://host/live/user/pass/123.ts ou http://host/user/pass/123 -> http://host/live/user/pass/123.m3u8 */
@@ -795,6 +814,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             .build()
+        emenda.zerar(if (isLive) ({ factory.createMediaSource(item) }) else null)
         exo.setMediaSource(factory.createMediaSource(item))
         exo.prepare()
         var ask = false
@@ -1621,7 +1641,7 @@ class PlayerActivity : ComponentActivity() {
             ouvinte?.let { exo.removeListener(it) }
             analytics?.let { exo.removeAnalyticsListener(it) }
             playerView.player = null
-            MotorAoVivo.devolver(exo, if (tocandoAgora) current else null, if (tocandoAgora) sources else emptyList(), sourceIndex, usingHlsVariant, firstFrame)
+            MotorAoVivo.devolver(exo, if (tocandoAgora) current else null, if (tocandoAgora) sources else emptyList(), sourceIndex, usingHlsVariant, firstFrame, if (tocandoAgora) emenda.montar else null)
         } else {
             exo?.release()
             if (vivo) MotorAoVivo.devolver(null, current, sources, sourceIndex, usingHlsVariant, firstFrame)
