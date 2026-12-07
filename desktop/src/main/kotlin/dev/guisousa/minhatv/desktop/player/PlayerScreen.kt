@@ -157,7 +157,7 @@ fun VideoView(player: PlayerController, modifier: Modifier = Modifier, onClick: 
     }
 }
 
-private enum class PainelPlayer { NENHUM, FONTES, FAIXAS, VERSAO, VELOCIDADE, EPISODIOS }
+private enum class PainelPlayer { NENHUM, FONTES, AUDIO, LEGENDAS, VERSAO, VELOCIDADE, EPISODIOS }
 
 private val VELOCIDADES = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
@@ -556,9 +556,17 @@ fun PlayerScreen() {
                                     lastMove = System.currentTimeMillis()
                                 }
                             }
-                            BotaoPilulaPlayer("Áudio e legendas", Lucide.Captions, ativo = painel == PainelPlayer.FAIXAS) {
-                                painel = if (painel == PainelPlayer.FAIXAS) PainelPlayer.NENHUM else PainelPlayer.FAIXAS
-                                lastMove = System.currentTimeMillis()
+                            if (p.temLegendas) {
+                                BotaoPilulaPlayer("Legendas", Lucide.Captions, ativo = painel == PainelPlayer.LEGENDAS) {
+                                    painel = if (painel == PainelPlayer.LEGENDAS) PainelPlayer.NENHUM else PainelPlayer.LEGENDAS
+                                    lastMove = System.currentTimeMillis()
+                                }
+                            }
+                            if (p.temAudios) {
+                                BotaoPilulaPlayer("Áudio", Lucide.Volume2, ativo = painel == PainelPlayer.AUDIO) {
+                                    painel = if (painel == PainelPlayer.AUDIO) PainelPlayer.NENHUM else PainelPlayer.AUDIO
+                                    lastMove = System.currentTimeMillis()
+                                }
                             }
                             if (versoesDisponiveis.size > 1 && versaoAtual != null) {
                                 BotaoPilulaPlayer(Repository.versionName(versaoAtual), Lucide.Languages, ativo = painel == PainelPlayer.VERSAO) {
@@ -694,7 +702,12 @@ fun PlayerScreen() {
                             }
                         }
                     }
-                    PainelPlayer.FAIXAS -> PainelFaixasLateral(
+                    PainelPlayer.AUDIO -> PainelAudioLateral(
+                        p = p,
+                        paddingTopo = paddingTopo,
+                        onFechar = { painel = PainelPlayer.NENHUM },
+                    )
+                    PainelPlayer.LEGENDAS -> PainelLegendasLateral(
                         p = p,
                         paddingTopo = paddingTopo,
                         onFechar = { painel = PainelPlayer.NENHUM },
@@ -903,34 +916,26 @@ private fun LinhaOpcaoPainel(titulo: String, detalhe: String?, selecionado: Bool
 }
 
 @Composable
-private fun PainelFaixasLateral(p: PlayerController, paddingTopo: Dp, onFechar: () -> Unit) {
-    val audios = remember(p.item?.url, p.sourceIndex) { p.audioTracks().filter { it.id >= 0 } }
-    val subs = remember(p.item?.url, p.sourceIndex) { p.subtitleTracks() }
+private fun PainelAudioLateral(p: PlayerController, paddingTopo: Dp, onFechar: () -> Unit) {
+    val audios = p.faixasAudio.ifEmpty { p.audioTracks().filter { it.id >= 0 } }
     var curA by remember { mutableIntStateOf(p.audioTrack()) }
+
+    PainelLateralSimples("Áudio", paddingTopo, onFechar) {
+        items(audios, key = { "a:${it.id}" }) { t ->
+            LinhaOpcaoPainel(t.name, null, t.id == curA) { curA = t.id; p.setAudioTrack(t.id); onFechar() }
+        }
+    }
+}
+
+@Composable
+private fun PainelLegendasLateral(p: PlayerController, paddingTopo: Dp, onFechar: () -> Unit) {
+    val subs = p.faixasLegenda.ifEmpty { p.subtitleTracks() }
     var curS by remember { mutableIntStateOf(p.subtitleTrack()) }
 
-    PainelLateralSimples("Áudio e legendas", paddingTopo, onFechar) {
-        item("h_audio") {
-            Text("ÁUDIO", color = W4.TextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-        }
-        if (audios.isEmpty()) {
-            item("no_audio") { Text("Apenas uma faixa disponível", color = W4.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
-        } else {
-            items(audios, key = { "a:${it.id}" }) { t ->
-                LinhaOpcaoPainel(t.name, null, t.id == curA) { curA = t.id; p.setAudioTrack(t.id); onFechar() }
-            }
-        }
-        item("sep") { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 8.dp).height(1.dp).background(W4.Border)) }
-        item("h_sub") {
-            Text("LEGENDAS", color = W4.TextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-        }
-        if (subs.isEmpty()) {
-            item("no_sub") { Text("Sem legendas disponíveis", color = W4.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
-        } else {
-            items(subs, key = { "s:${it.id}" }) { t ->
-                val nome = if (t.id < 0) "Desligadas" else t.name
-                LinhaOpcaoPainel(nome, null, t.id == curS) { curS = t.id; p.setSubtitleTrack(t.id); onFechar() }
-            }
+    PainelLateralSimples("Legendas", paddingTopo, onFechar) {
+        items(subs, key = { "s:${it.id}" }) { t ->
+            val nome = if (t.id < 0) "Desligadas" else t.name
+            LinhaOpcaoPainel(nome, null, t.id == curS) { curS = t.id; p.setSubtitleTrack(t.id); onFechar() }
         }
     }
 }
@@ -1306,13 +1311,24 @@ fun PreviewPlayer(p: PlayerController, onFullscreen: () -> Unit, modifier: Modif
                         iconeTamanho = 17.dp,
                     ) { painel = if (painel == PainelPlayer.FONTES) PainelPlayer.NENHUM else PainelPlayer.FONTES }
                 }
-                BotaoControlePlayer(
-                    icone = Lucide.Captions,
-                    descricao = "Áudio e legendas",
-                    ativo = painel == PainelPlayer.FAIXAS,
-                    tamanho = 36.dp,
-                    iconeTamanho = 17.dp,
-                ) { painel = if (painel == PainelPlayer.FAIXAS) PainelPlayer.NENHUM else PainelPlayer.FAIXAS }
+                if (p.temLegendas) {
+                    BotaoControlePlayer(
+                        icone = Lucide.Captions,
+                        descricao = "Legendas",
+                        ativo = painel == PainelPlayer.LEGENDAS,
+                        tamanho = 36.dp,
+                        iconeTamanho = 17.dp,
+                    ) { painel = if (painel == PainelPlayer.LEGENDAS) PainelPlayer.NENHUM else PainelPlayer.LEGENDAS }
+                }
+                if (p.temAudios) {
+                    BotaoControlePlayer(
+                        icone = Lucide.Volume2,
+                        descricao = "Áudio",
+                        ativo = painel == PainelPlayer.AUDIO,
+                        tamanho = 36.dp,
+                        iconeTamanho = 17.dp,
+                    ) { painel = if (painel == PainelPlayer.AUDIO) PainelPlayer.NENHUM else PainelPlayer.AUDIO }
+                }
                 BotaoControlePlayer(
                     icone = Lucide.Maximize,
                     descricao = "Tela cheia",
@@ -1337,9 +1353,14 @@ fun PreviewPlayer(p: PlayerController, onFullscreen: () -> Unit, modifier: Modif
                 }
             }
         }
-        if (painel == PainelPlayer.FAIXAS) {
+        if (painel == PainelPlayer.AUDIO) {
             Box(Modifier.align(Alignment.CenterEnd)) {
-                PainelFaixasLateral(p, paddingTopo = 14.dp) { painel = PainelPlayer.NENHUM }
+                PainelAudioLateral(p, paddingTopo = 14.dp) { painel = PainelPlayer.NENHUM }
+            }
+        }
+        if (painel == PainelPlayer.LEGENDAS) {
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                PainelLegendasLateral(p, paddingTopo = 14.dp) { painel = PainelPlayer.NENHUM }
             }
         }
     }

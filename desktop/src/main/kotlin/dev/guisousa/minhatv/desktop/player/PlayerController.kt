@@ -93,6 +93,11 @@ class PlayerController(
     var rate by mutableStateOf(1f); private set
     /** Episódio que acabou e está esperando a contagem regressiva "A seguir". */
     var awaitingNext by mutableStateOf<Entry?>(null); private set
+    /** Faixas detectadas pelo VLC: os botões Áudio e Legendas só aparecem quando há escolha real. */
+    var faixasAudio by mutableStateOf<List<Track>>(emptyList()); private set
+    var faixasLegenda by mutableStateOf<List<Track>>(emptyList()); private set
+    val temAudios get() = faixasAudio.size > 1
+    val temLegendas get() = faixasLegenda.any { it.id >= 0 }
 
     val live get() = item?.type == ContentType.LIVE
 
@@ -252,6 +257,8 @@ class PlayerController(
         buffering = true
         somAplicado = false
         pausadoPeloUsuario = false
+        faixasAudio = emptyList()
+        faixasLegenda = emptyList()
         length = 0
         time = 0L
         frames.clear()
@@ -432,6 +439,12 @@ class PlayerController(
                 if (p.audio().track() == -1) p.audio().trackDescriptions().firstOrNull { it.id() >= 0 }?.let { p.audio().setTrack(it.id()) }
                 val faixas = p.media().info()?.audioTracks().orEmpty()
                     .joinToString { "${it.codecName() ?: it.codec()} ${it.channels()}ch ${it.rate()}Hz" }
+                val aLista = p.audio().trackDescriptions().orEmpty().filter { it.id() >= 0 }.map { Track(it.id(), it.description()) }
+                val sLista = p.subpictures().trackDescriptions().orEmpty().map { Track(it.id(), it.description()) }
+                ui {
+                    faixasAudio = aLista
+                    faixasLegenda = sLista
+                }
                 Log.i("som: pedido $v% mudo=$m, VLC diz ${p.audio().volume()}% mudo=${p.audio().isMute}; " +
                     "faixa ${p.audio().track()} de ${p.audio().trackCount()} [$faixas]")
             }.onFailure { Log.w("não consegui ajustar o som", it) }
@@ -465,6 +478,8 @@ class PlayerController(
         LiveProxy.fechar(currentProxyUrl)
         currentProxyUrl = null
         playing = false
+        faixasAudio = emptyList()
+        faixasLegenda = emptyList()
         if (salvarHistorico) Repository.playbackActive = false
         mp?.let { p -> p.submit { p.controls().stop() } }
         frames.clear()

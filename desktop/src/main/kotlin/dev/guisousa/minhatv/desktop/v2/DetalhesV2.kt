@@ -124,7 +124,6 @@ fun DetalhesFilmeDesktop(e: Entry, onOpacidadeTopo: (Float) -> Unit) {
     val destaque = remember(e.url) { Repository.destaque(e.url) }
     val ficha by produceState<Ficha?>(null, e.url) { value = Repository.fichaDe(e.url) }
     val versoes = remember(e.url) { Repository.movieVersions(e) }
-    var versao by remember(e.url) { mutableStateOf(Repository.versionFor(e)) }
     val tmdbId = remember(e.url) { Repository.tmdbDe(e) }
     val carga = rememberDetalhes("movie", tmdbId)
     val d = carga?.d
@@ -172,15 +171,7 @@ fun DetalhesFilmeDesktop(e: Entry, onOpacidadeTopo: (Float) -> Unit) {
                         UserLibrary.marcarAssistido(e.url, !visto)
                         aviso.mostrar(if (visto) "Desmarcado como visto" else "Marcado como visto")
                     }
-                    // Dublado/Legendado: só quando o filme tem as duas versões
-                    if (versoes.size >= 2) {
-                        BotaoVidro(Repository.versionName(versao), null) {
-                            val nova = if (versao == Repository.DUB) Repository.LEG else Repository.DUB
-                            versao = nova
-                            Repository.setVersionFor(e, nova)
-                            aviso.mostrar("Versão: ${Repository.versionName(nova)}")
-                        }
-                    }
+                    // Dublado/Legendado fica só dentro do player, igual ao celular e aos streamings
                 }
                 if (pos != null && pos.dur > 0 && pos.pos > 0) LinhaProgresso(pos.pos, pos.dur)
             }
@@ -229,9 +220,6 @@ fun DetalhesSerieDesktop(s: Show, onOpacidadeTopo: (Float) -> Unit) {
     val temporada = escolhida ?: alvo?.season ?: temporadas.firstOrNull()
     val episodios = lista.filter { it.season == temporada }
     val naLista = Repository.naLista(s, user.minhaLista)
-    // a versão da série é guardada pelo nome (mesma chave da tela antiga)
-    val chaveVersao = remember(s.key) { Entry(s.name, "", type = ContentType.SERIES, seriesName = s.name) }
-    var versao by remember(s.key) { mutableStateOf(Repository.versionFor(chaveVersao)) }
     val info = eps?.info
 
     TelaDetalhes(onOpacidadeTopo, aviso) {
@@ -270,15 +258,7 @@ fun DetalhesSerieDesktop(s: Show, onOpacidadeTopo: (Float) -> Unit) {
                         val agora = Repository.alternarLista(s)
                         aviso.mostrar(if (agora) "Adicionado à Minha lista" else "Removido da Minha lista")
                     }
-                    if (eps?.versions.orEmpty().size >= 2) {
-                        BotaoVidro(Repository.versionName(versao), null) {
-                            val nova = if (versao == Repository.DUB) Repository.LEG else Repository.DUB
-                            versao = nova
-                            Repository.setVersionFor(chaveVersao, nova)
-                            aviso.mostrar("Versão: ${Repository.versionName(nova)}")
-                            tentativa++ // refaz a lista para os episódios virem na versão escolhida
-                        }
-                    }
+                    // Dublado/Legendado fica só dentro do player, igual ao celular e aos streamings
                 }
                 if (eps != null && alvo == null) {
                     Text(
