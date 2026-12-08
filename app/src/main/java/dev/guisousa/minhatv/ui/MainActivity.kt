@@ -185,7 +185,8 @@ fun AppRoot(onLoaded: () -> Unit) {
                     delay(120) // espera a tela nova aparecer
                     // Busca: entra pela primeira tecla do teclado
                     val entrou = (i == Tab.SEARCH.ordinal && BuscaFocus.entrar?.invoke() == true) ||
-                        (i == Tab.MYLIST.ordinal && ListaFocus.entrar?.invoke() == true)
+                        (i == Tab.MYLIST.ordinal && ListaFocus.entrar?.invoke() == true) ||
+                        (i == Tab.LIVE.ordinal && AoVivoFocus.entrar?.invoke() == true)
                     if (!entrou)
                         focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
                 }
@@ -199,6 +200,9 @@ fun AppRoot(onLoaded: () -> Unit) {
                 BuscaFocus.entrar?.invoke() == true
             } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && i == Tab.MYLIST.ordinal) {
                 ListaFocus.entrar?.invoke() == true
+            } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && i == Tab.LIVE.ordinal) {
+                // Ao vivo: ▼ vai para o canal da prévia (ou o primeiro), não para a lista de categorias
+                AoVivoFocus.entrar?.invoke() == true
             } else false
         }
     // se o Início não tiver cartão para focar, o foco fica na aba
@@ -280,7 +284,7 @@ fun AppRoot(onLoaded: () -> Unit) {
                     Box(Modifier.fillMaxSize().placedIf(on).padding(top = if (t in FULL_BLEED) 0.dp else TOP_BAR)) {
                     holder.SaveableStateProvider("tab:${t.name}") { when (t) {
                         Tab.HOME -> HomeTv(library, nav)
-                        Tab.LIVE -> LiveScreen(library)
+                        Tab.LIVE -> AoVivoTv(library)
                         Tab.MOVIES -> CatalogoTv(library, serie = false, nav)
                         Tab.SERIES -> CatalogoTv(library, serie = true, nav)
                         Tab.MYLIST -> MinhaListaTv(library, nav)
