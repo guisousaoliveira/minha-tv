@@ -1,0 +1,84 @@
+--------- beginning of main
+12-08 22:05:49.378  4367  4367 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:05:49.378  4367  4367 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:05:49.378  4367  4367 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:05:49.378  4367  4367 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:05:49.765  3145  3145 E libc    : Access denied finding property "vendor.display-size"
+12-08 22:05:49.792   334   334 E SurfaceFlinger: Attempt to set frame rate on an unrecognized IGraphicBufferProducer
+12-08 22:05:54.672  4402  4402 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:05:54.672  4402  4402 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:05:54.672  4402  4402 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:05:54.672  4402  4402 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:05:57.974  4419  4419 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:05:57.974  4419  4419 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:05:57.974  4419  4419 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:05:57.974  4419  4419 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:00.033  2422  2530 E cr_ClientAuthCredsWidevine: Server returned HTTP error code 401
+12-08 22:06:00.033  2422  2530 E cr_ClientAuthCredsWidevine: attemptCredsProvisioning. Received null response.
+12-08 22:06:01.292  4437  4437 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:01.292  4437  4437 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:01.292  4437  4437 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:01.292  4437  4437 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:02.413  4450  4450 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:02.413  4450  4450 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:02.413  4450  4450 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:02.413  4450  4450 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:03.526  4463  4463 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:03.526  4463  4463 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:03.526  4463  4463 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:03.527  4463  4463 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:04.648  4476  4476 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:04.648  4476  4476 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:04.649  4476  4476 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:04.649  4476  4476 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:05.765  4489  4489 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:05.765  4489  4489 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:05.765  4489  4489 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:05.765  4489  4489 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:06.883  4502  4502 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:06.883  4502  4502 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:06.883  4502  4502 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:06.883  4502  4502 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:07.997  4515  4515 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:07.997  4515  4515 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:07.997  4515  4515 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:07.997  4515  4515 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:09.126  4528  4528 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:09.126  4528  4528 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:09.126  4528  4528 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:09.126  4528  4528 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:10.453  4553  4553 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:10.453  4553  4553 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:10.454  4553  4553 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:10.454  4553  4553 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:11.794  4566  4566 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:11.794  4566  4566 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:11.794  4566  4566 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:11.794  4566  4566 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:13.044  4584  4584 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-08 22:06:13.044  4584  4584 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-08 22:06:13.044  4584  4584 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-08 22:06:13.044  4584  4584 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-08 22:06:14.630  2422  2422 E cr_LocalGrpcAuthService: Calling package not allowed.
+12-08 22:06:14.630  1144  1144 E LocalGrpcAuthClientImpl: invalid message
+12-08 22:06:14.631  1144  1144 E cr_AssistantManagerInternal$AssistantLocalGrpcAuthCallback: the port or token cannot be retrieved from local grpc client
+12-08 22:06:16.165  2422  2422 E cr_GrpcIpcUidPolicy: Unauthorized access attempt from com.google.android.katniss
+12-08 22:06:16.165  2422  2422 E cr_GrpcIpcSocketService: Calling package not allowed.
+12-08 22:06:16.165  1144  1144 E GrpcIpcSocketClientImpl: invalid message
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166059    3780 grpc_ipc_socket_client.cc:77] Error for usonia-ipc-socket
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166101    3780 android_grpc_builder.cc:149] Could not get a socket for binder:com.google.android.apps.mediashell:usonia-ipc-socket
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166116    3780 grpc_manager_impl.cc:634] GRPC[uri=]: Grpc cannot connect to host {UNDEFINED}
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166126    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166144    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166159    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166174    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166192    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166208    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166225    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166232    3780 ipc_common.h:486] Error in fetching local device info: [error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166242    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166258    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166265    3780 directory_service_with_grpc_ipc.cc:277] IPC for DirectoryService.UpdateStateObservers closed: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166274    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166280    3780 directory_service_with_grpc_ipc.cc:378] IPC for DirectoryService.UpdateMessageObservers closed: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+12-08 22:06:16.166  1144  3780 E native  : E0000 00:00:1796767576.166288    3780 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]

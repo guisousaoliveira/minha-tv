@@ -1,0 +1,10 @@
+--------- beginning of system
+--------- beginning of main
+12-08 22:03:17.011  3145  3172 I MinhaTV : catálogo e12cf2c7: 1379 canais, 29182 filmes, 9846 séries
+12-08 22:05:17.175  3145  3145 I MinhaTV : player: modo túnel ligado
+12-08 22:05:17.957  3145  3145 W MinhaTV : player: carregando (buffer)
+12-08 22:05:21.500  3145  3145 I MinhaTV : player: faixas de áudio 1, legendas 0 · versão escolhida dub, versão do item dub
+12-08 22:05:21.639  3145  3145 W MinhaTV : player: vídeo a 24.000002 fps, modos da tela: 60.00
+12-08 22:05:21.639  3145  3145 W MinhaTV : player: vídeo 1920x1080 24.000002 fps video/avc
+12-08 22:05:23.618  3145  3145 W MinhaTV : player: 7 quadros perdidos em 1309ms
+12-08 22:05:31.628  3145  3145 W MinhaTV : player: carregando (buffer)
