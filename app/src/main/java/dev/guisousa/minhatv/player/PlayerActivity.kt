@@ -134,7 +134,7 @@ class PlayerActivity : ComponentActivity() {
     private val showLoading = Runnable { if (!controls.panelVisible) loadingBox.visibility = View.VISIBLE }
     /** Carregando no meio do vídeo (depois de um pulo, ou o servidor segurou um pouco): só um círculo pequeno. */
     private lateinit var miniSpinner: View
-    private val showMiniSpinner = Runnable { if (!controls.panelVisible) miniSpinner.visibility = View.VISIBLE }
+    private val showMiniSpinner = Runnable { if (!controls.panelVisible && !controls.visible) miniSpinner.visibility = View.VISIBLE }
     private val stallCheck = Runnable { onStall() }
 
     /**
@@ -529,23 +529,31 @@ class PlayerActivity : ComponentActivity() {
         // painel de informações do canal (parte de baixo)
         infoPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xF0000000.toInt(), 0x00000000))
-            setPadding(dp(56), dp(80), dp(56), dp(40))
+            // mesmo degradê e margens da barra do player (visual W4): faixa e controles são a mesma tela
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xF0000000.toInt(), 0xB3000000.toInt(), 0x00000000))
+            setPadding(dp(48), dp(120), dp(48), dp(32))
             visibility = View.GONE
         }
         // faixa do canal: logo à esquerda, número, nome, "Agora" e "A seguir" (também usada ao trocar com ▲▼)
         val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        // logo num quadro de vidro arredondado, como os cartões de canal do resto do app
         infoLogo = android.widget.ImageView(this).apply {
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply { setColor(0xC2111216.toInt()); setStroke(dp(1), 0x14FFFFFF); cornerRadius = dp(16).toFloat() }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             visibility = View.GONE
         }
-        infoRow.addView(infoLogo, LinearLayout.LayoutParams(dp(150), dp(84)).apply { marginEnd = dp(24) })
+        infoRow.addView(infoLogo, LinearLayout.LayoutParams(dp(132), dp(80)).apply { marginEnd = dp(20) })
         val infoTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        infoNumber = text(14f, 0xFFA3A3A3.toInt())
-        infoTitle = text(30f, Color.WHITE, bold = true)
-        infoNow = text(17f, Color.WHITE)
-        infoNext = text(15f, 0xFFA3A3A3.toInt())
-        listOf(infoNumber, infoTitle, infoNow, infoNext).forEach { infoTexts.addView(it) }
+        // mesmas letras do topo dos controles: linha pequena, título 26 negrito, programação clara
+        infoNumber = text(13f, 0xB8EBEBF5.toInt())
+        infoTitle = text(26f, 0xFFF5F5F7.toInt(), bold = true)
+        infoNow = text(15f, 0xFFF5F5F7.toInt())
+        infoNext = text(14f, 0x73EBEBF5)
+        infoTexts.addView(infoNumber)
+        listOf(infoTitle to 2, infoNow to 6, infoNext to 4).forEach { (v, top) ->
+            infoTexts.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) })
+        }
         infoRow.addView(infoTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         infoPanel.addView(infoRow)
         root.addView(infoPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -553,15 +561,22 @@ class PlayerActivity : ComponentActivity() {
         controls = PlayerControls(this, root)
 
         // "Abrindo <título>…" no meio da tela (domínio e formato só no painel da Fonte)
-        loadingBox = LinearLayout(this).apply {
+        // sem caixa à parte: o círculo e o texto ficam no meio da própria tela do player, e
+        // avisam os controles para tirarem os botões do meio enquanto carrega (uma tela só)
+        loadingBox = object : LinearLayout(this) {
+            override fun setVisibility(v: Int) {
+                super.setVisibility(v)
+                if (::controls.isInitialized) controls.loading = v == View.VISIBLE
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
-            background = GradientDrawable().apply { setColor(0xD9111216.toInt()); cornerRadius = dp(20).toFloat() }
             setPadding(dp(36), dp(24), dp(36), dp(22))
-            addView(SpinnerView(this@PlayerActivity), LinearLayout.LayoutParams(dp(52), dp(52)))
+            addView(SpinnerView(this@PlayerActivity), LinearLayout.LayoutParams(dp(60), dp(60)))
         }
-        loadingText = text(20f, Color.WHITE).apply {
+        loadingText = text(16f, 0xB8EBEBF5.toInt()).apply {
+            setShadowLayer(dp(6).toFloat(), 0f, 0f, 0xCC000000.toInt())
             maxLines = 1
             setSingleLine(true)
             gravity = Gravity.CENTER
@@ -614,14 +629,14 @@ class PlayerActivity : ComponentActivity() {
         val now = System.currentTimeMillis()
         val epg = Repository.epg.value
         val live = e.type == ContentType.LIVE
-        infoNumber.text = if (live) "${pos + 1}  ·  ${listName(e)}" else e.group
+        infoNumber.text = if (live) "${pos + 1} · ${listName(e)}" else e.group
         infoTitle.text = e.name
         val cur = if (live) epg.current(e, now) else null
         val next = if (live) epg.next(e, now) else null
-        infoNow.text = cur?.let { "Agora:  ${it.title}   (${timeFmt.format(Date(it.start))} – ${timeFmt.format(Date(it.stop))})" } ?: ""
+        infoNow.text = cur?.let { "Agora · ${it.title}  (${timeFmt.format(Date(it.start))} – ${timeFmt.format(Date(it.stop))})" } ?: ""
         infoNow.visibility = if (cur != null) View.VISIBLE else View.GONE
         val extra = mutableListOf<String>()
-        next?.let { extra += "A seguir:  ${timeFmt.format(Date(it.start))}  ${it.title}" }
+        next?.let { extra += "A seguir · ${timeFmt.format(Date(it.start))}  ${it.title}" }
         if (Repository.isFavorite(e.url)) extra += "Na Minha lista"
         infoNext.text = extra.joinToString("\n")
         infoNext.visibility = if (extra.isEmpty()) View.GONE else View.VISIBLE
@@ -1235,6 +1250,7 @@ class PlayerActivity : ComponentActivity() {
         }
         c.setButtons(left, right)
         firstButton = btnPlay ?: middle.firstOrNull()
+        controls.mainButton = firstButton
         c.timeRow.visibility = if (isLive) View.GONE else View.VISIBLE
         // filme/episódio: a barra de tempo recebe foco (entre o meio e as pílulas)
         c.timeRow.isFocusable = !isLive

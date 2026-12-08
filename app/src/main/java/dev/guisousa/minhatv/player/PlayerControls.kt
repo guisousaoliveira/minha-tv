@@ -436,12 +436,44 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
         if (seekLabel.visibility == View.VISIBLE) seekLabel.visibility = View.INVISIBLE
     }
 
+    /** Botão principal do meio (o play; no ao vivo, o 1º): volta a ter o foco quando o carregando termina. */
+    var mainButton: View? = null
+
+    /**
+     * Carregando: o círculo fica no meio da tela, no lugar dos botões do meio — é a mesma tela
+     * do player, não uma caixa à parte. Título e pílulas (ex.: Fonte) continuam usáveis.
+     */
+    var loading = false
+        set(v) { if (field == v) return; field = v; syncCenter() }
+    /** O foco saiu do meio por causa do carregando; quando terminar, volta pro [mainButton]. */
+    private var focusParked = false
+
+    private fun syncCenter() {
+        val showIt = visible && !loading
+        if (!showIt && center.findFocus() != null) {
+            bottomViews().firstOrNull()?.requestFocus()
+            focusParked = true
+        }
+        center.visibility = if (showIt) View.VISIBLE else View.GONE
+        if (showIt && focusParked) {
+            focusParked = false
+            val f = center.rootView.findFocus()
+            if (f == null || floorOf(f) == 2) (mainButton ?: centerViews().firstOrNull())?.requestFocus()
+        }
+    }
+
     fun show(focus: View?) {
-        top.visibility = View.VISIBLE
-        center.visibility = View.VISIBLE
-        bottom.visibility = View.VISIBLE
-        if (!visible) focus?.requestFocus()
+        val was = visible
         visible = true
+        top.visibility = View.VISIBLE
+        bottom.visibility = View.VISIBLE
+        syncCenter()
+        if (!was) {
+            if (loading && focus != null && floorOf(focus) == 0) {
+                bottomViews().firstOrNull()?.requestFocus()
+                focusParked = true
+            } else focus?.requestFocus()
+        }
     }
 
     fun hide() {
@@ -449,6 +481,7 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
         center.visibility = View.GONE
         bottom.visibility = View.GONE
         visible = false
+        focusParked = false
     }
 
     // ---------- Painel de escolhas (legendas, áudio, fonte, canais...) ----------
