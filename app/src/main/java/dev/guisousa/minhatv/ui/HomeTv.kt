@@ -266,7 +266,8 @@ private fun HeroTv(lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequeste
             }
         }
 
-        // miniaturas dos destaques: focar uma mostra aquele título
+        // miniaturas dos destaques: focar uma mostra aquele título; OK escolhe e leva o foco para o "Assistir"
+        // (antes o OK abria o título e o ◀ só trocava de miniatura, então para assistir era preciso subir e descer)
         Row(
             Modifier.align(Alignment.BottomEnd).padding(end = MARGEM_TV, bottom = 36.dp)
                 .onFocusChanged { pausado = it.hasFocus },
@@ -275,9 +276,11 @@ private fun HeroTv(lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequeste
             lista.forEachIndexed { i, item ->
                 val ativo = i == idx
                 FocusBox(
-                    onClick = { abrirTitulo(nav, item) }, onFocused = { idx = i },
+                    onClick = { idx = i; runCatching { assistir.requestFocus() } }, onFocused = { idx = i },
                     frame = true, focusScale = 1.08f, shape = W4.RadiusSm, background = W4.Surface,
                     modifier = Modifier.width(96.dp).aspectRatio(16f / 9f)
+                        // ◀ na primeira miniatura vai direto para o "Assistir"
+                        .then(if (i == 0) Modifier.focusProperties { left = assistir } else Modifier)
                         .then(if (ativo) Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), W4.RadiusSm) else Modifier),
                     focusKey = "hero:mini:$i",
                 ) {
