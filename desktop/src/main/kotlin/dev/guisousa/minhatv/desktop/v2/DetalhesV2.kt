@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -138,7 +139,7 @@ fun DetalhesFilmeDesktop(e: Entry, onOpacidadeTopo: (Float) -> Unit) {
     val naLista = e.url in user.minhaLista
     val visto = e.url in user.jaAssisti
 
-    TelaDetalhes(onOpacidadeTopo, aviso) {
+    TelaDetalhes(e, onOpacidadeTopo, aviso) {
         item("hero") {
             Hero(
                 fundo = fundoHero(carga, destaque?.fundo, ficha?.b),
@@ -180,7 +181,7 @@ fun DetalhesFilmeDesktop(e: Entry, onOpacidadeTopo: (Float) -> Unit) {
         secoesTmdb(d, abrir) { p -> nav.openPessoa(p.id, p.nome, p.foto) }
         if (d == null && parecidos.isNotEmpty()) item("parecidos") {
             TituloSecaoDesktop("Mais como este", topo = 56.dp)
-            LazyRow(contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            CarrosselDesktop(espaco = 14.dp) {
                 items(parecidos, key = { it.url }) { m -> PosterCatalogo(m.logo, m.name) { nav.openMovie(m) } }
             }
         }
@@ -223,7 +224,7 @@ fun DetalhesSerieDesktop(s: Show, onOpacidadeTopo: (Float) -> Unit) {
     val naLista = Repository.naLista(s, user.minhaLista)
     val info = eps?.info
 
-    TelaDetalhes(onOpacidadeTopo, aviso) {
+    TelaDetalhes(s, onOpacidadeTopo, aviso) {
         item("hero") {
             val nTemp = d?.temporadas ?: temporadas.count { it != 0 }.takeIf { it > 0 } ?: destaque?.temporadas?.takeIf { it > 0 }
             Hero(
@@ -324,7 +325,7 @@ fun DetalhesTmdbDesktop(t: TmdbCore.Item, onOpacidadeTopo: (Float) -> Unit) {
         abrirNavegador(endereco)
     }
 
-    TelaDetalhes(onOpacidadeTopo, aviso) {
+    TelaDetalhes(t, onOpacidadeTopo, aviso) {
         item("hero") {
             Hero(
                 fundo = if (carga == null) null else (d?.fundo ?: t.fundo)?.let { img(it, "original") },
@@ -429,8 +430,10 @@ internal fun abrirNavegador(url: String) {
 // =====================================================================================================================
 
 @Composable
-private fun TelaDetalhes(onOpacidadeTopo: (Float) -> Unit, aviso: Aviso, conteudo: LazyListScope.() -> Unit) {
-    val estado = rememberLazyListState()
+private fun TelaDetalhes(chave: Any, onOpacidadeTopo: (Float) -> Unit, aviso: Aviso, conteudo: LazyListScope.() -> Unit) {
+    // a lista recomeça do topo quando troca o título (ex.: clicar em "Você também pode gostar" nos próprios Detalhes);
+    // sem a chave a tela era reaproveitada e só o conteúdo mudava, com a rolagem parada lá embaixo
+    val estado = remember(chave) { LazyListState() }
     // o topo flutuante fica transparente sobre o fundo e escurece ao rolar (como na tela Início)
     val opacidade by remember {
         derivedStateOf {
@@ -857,19 +860,19 @@ private fun LazyListScope.secoesTmdb(d: TmdbCore.Detalhes?, abrir: (TmdbCore.Ite
     d ?: return
     if (d.elenco.isNotEmpty()) item("elenco") {
         TituloSecaoDesktop("Elenco", topo = 56.dp)
-        LazyRow(contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        CarrosselDesktop(espaco = 18.dp) {
             items(d.elenco, key = { it.id }) { p -> CartaoPessoa(p) { abrirPessoa(p) } }
         }
     }
     if (d.videos.isNotEmpty()) item("videos") {
         TituloSecaoDesktop("Trailers e extras", topo = 56.dp)
-        LazyRow(contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        CarrosselDesktop(espaco = 16.dp) {
             items(d.videos.take(12), key = { it.chave }) { v -> CartaoVideo(v) { abrirYoutube(v.chave) } }
         }
     }
     if (d.recomendacoes.isNotEmpty()) item("recomendacoes") {
         TituloSecaoDesktop("Você também pode gostar", topo = 56.dp)
-        LazyRow(contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        CarrosselDesktop(espaco = 14.dp) {
             items(d.recomendacoes.filter { it.poster != null }, key = { it.tipo + it.id }) { r -> PosterDesktop(r) { abrir(r) } }
         }
     }

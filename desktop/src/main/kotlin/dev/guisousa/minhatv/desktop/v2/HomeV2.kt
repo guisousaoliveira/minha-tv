@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -409,8 +410,6 @@ internal fun FileiraTmdbDesktop(
     val l = itens
     if (l != null && l.isEmpty()) return
 
-    val rowState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val hoverRow = remember { MutableInteractionSource() }
     val sobRow by hoverRow.collectIsHoveredAsState()
 
@@ -433,43 +432,57 @@ internal fun FileiraTmdbDesktop(
                 LucideIcon(Lucide.ChevronRight, if (sobV) W4.Text else W4.TextSecondary, size = 15.dp)
             }
         }
-        Box(Modifier.fillMaxWidth()) {
-            LazyRow(
-                state = rowState,
-                contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR),
-                horizontalArrangement = Arrangement.spacedBy(if (f.top10) 0.dp else 14.dp),
-            ) {
-                if (l == null) {
-                    items(7) {
-                        Box(Modifier.width(if (f.top10) 190.dp else 184.dp).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface))
-                    }
-                } else if (f.top10) {
-                    itemsIndexed(l, key = { _, it -> it.tipo + it.id }) { i, it -> Top10CardDesktop(i + 1, it) { abrir(it) } }
-                } else {
-                    itemsIndexed(l, key = { _, it -> it.tipo + it.id }) { _, it -> PosterDesktop(it) { abrir(it) } }
+        CarrosselDesktop(espaco = if (f.top10) 0.dp else 14.dp, sobFileira = sobRow) {
+            if (l == null) {
+                items(7) {
+                    Box(Modifier.width(if (f.top10) 190.dp else 184.dp).aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface))
                 }
+            } else if (f.top10) {
+                itemsIndexed(l, key = { _, it -> it.tipo + it.id }) { i, it -> Top10CardDesktop(i + 1, it) { abrir(it) } }
+            } else {
+                itemsIndexed(l, key = { _, it -> it.tipo + it.id }) { _, it -> PosterDesktop(it) { abrir(it) } }
             }
+        }
+    }
+}
 
-            // setas laterais de rolagem no hover (igual ao GenericCarousel do W4LLE no PC)
-            val podeEsq = rowState.firstVisibleItemIndex > 0 || rowState.firstVisibleItemScrollOffset > 20
-            val podeDir = rowState.canScrollForward
-            androidx.compose.animation.AnimatedVisibility(
-                visible = sobRow && podeEsq,
-                enter = fadeIn(tween(180)), exit = fadeOut(tween(180)),
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = MARGEM_ESQ + 8.dp), // fora da barra lateral
-            ) {
-                BotaoIconeVidro(Lucide.ChevronLeft, "Rolar para a esquerda", size = 42.dp) {
-                    scope.launch { rowState.animateScrollToItem((rowState.firstVisibleItemIndex - 4).coerceAtLeast(0)) }
-                }
+/**
+ * Fileira horizontal com as setas laterais que aparecem no hover (igual ao GenericCarousel do W4LLE no PC).
+ * Usada no Início, em Filmes/Séries e nos Detalhes, para todo carrossel ter as setas.
+ * [sobFileira]: quem chama pode passar o hover da fileira inteira (com o título); senão vale o hover do próprio carrossel.
+ */
+@Composable
+internal fun CarrosselDesktop(espaco: Dp = 14.dp, sobFileira: Boolean? = null, conteudo: LazyListScope.() -> Unit) {
+    val rowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val hover = remember { MutableInteractionSource() }
+    val sobProprio by hover.collectIsHoveredAsState()
+    val sob = sobFileira ?: sobProprio
+    Box(Modifier.fillMaxWidth().hoverable(hover)) {
+        LazyRow(
+            state = rowState,
+            contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR),
+            horizontalArrangement = Arrangement.spacedBy(espaco),
+            content = conteudo,
+        )
+        val podeEsq = rowState.firstVisibleItemIndex > 0 || rowState.firstVisibleItemScrollOffset > 20
+        val podeDir = rowState.canScrollForward
+        androidx.compose.animation.AnimatedVisibility(
+            visible = sob && podeEsq,
+            enter = fadeIn(tween(180)), exit = fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = MARGEM_ESQ + 8.dp), // fora da barra lateral
+        ) {
+            BotaoIconeVidro(Lucide.ChevronLeft, "Rolar para a esquerda", size = 42.dp) {
+                scope.launch { rowState.animateScrollToItem((rowState.firstVisibleItemIndex - 4).coerceAtLeast(0)) }
             }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = sobRow && podeDir,
-                enter = fadeIn(tween(180)), exit = fadeOut(tween(180)),
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
-            ) {
-                BotaoIconeVidro(Lucide.ChevronRight, "Rolar para a direita", size = 42.dp) {
-                    scope.launch { rowState.animateScrollToItem(rowState.firstVisibleItemIndex + 4) }
-                }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = sob && podeDir,
+            enter = fadeIn(tween(180)), exit = fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
+        ) {
+            BotaoIconeVidro(Lucide.ChevronRight, "Rolar para a direita", size = 42.dp) {
+                scope.launch { rowState.animateScrollToItem(rowState.firstVisibleItemIndex + 4) }
             }
         }
     }
