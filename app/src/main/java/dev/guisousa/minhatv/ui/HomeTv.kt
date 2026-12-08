@@ -87,9 +87,9 @@ private val FILEIRAS_INICIO_TV = listOf(
 )
 
 private const val HERO_INTERVALO_MS = 8_000L
-private val HERO_ALTURA = 470.dp
+internal val HERO_ALTURA = 470.dp
 /** Onde a fileira em foco para: logo abaixo do menu de cima. */
-private val ANCORA_FILEIRA = 60.dp
+internal val ANCORA_FILEIRA = 60.dp
 
 @Composable
 fun HomeTv(lib: Library, nav: Nav) {
@@ -174,9 +174,16 @@ fun HomeTv(lib: Library, nav: Nav) {
     }
 }
 
-/** Destaque do topo: fundo com zoom lento, logo, nota, sinopse e botões; miniaturas à direita trocam o destaque. */
+/**
+ * Destaque do topo: fundo com zoom lento, logo, nota, sinopse e botões; miniaturas à direita trocam o destaque.
+ * Usado no Início e em Filmes/Séries: [rotulo] é o texto ao lado do "EM ALTA" e [prefixo] separa as chaves de foco
+ * de cada tela (as abas ficam montadas juntas e o foco que volta dos Detalhes não pode cair no destaque da outra).
+ */
 @Composable
-private fun HeroTv(lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequester) {
+internal fun HeroTv(
+    lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequester,
+    rotulo: (Int) -> String = { "#${it + 1} NA SEMANA" }, prefixo: String = "hero",
+) {
     val context = LocalContext.current
     var idx by rememberSaveable { mutableIntStateOf(0) }
     var pausado by remember { mutableStateOf(false) }
@@ -210,7 +217,7 @@ private fun HeroTv(lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequeste
                     Text("EM ALTA", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("#${idx + 1} NA SEMANA", color = W4.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                Text(rotulo(idx), color = W4.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             }
             Spacer(Modifier.height(12.dp))
             LogoOuTitulo(t)
@@ -246,7 +253,7 @@ private fun HeroTv(lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequeste
                     modifier = Modifier.height(46.dp).focusRequester(assistir)
                         .then(if (saiu) Modifier else Modifier.border(1.dp, W4.Border, W4.Pill)),
                     shape = W4.Pill, background = if (saiu) W4.Action else Color.White.copy(alpha = 0.1f),
-                    frame = saiu, focusScale = 1.06f, focusKey = "hero:assistir",
+                    frame = saiu, focusScale = 1.06f, focusKey = "$prefixo:assistir",
                 ) { f ->
                     val cor = if (saiu || f) W4.OnAction else W4.TextSecondary
                     Row(Modifier.align(Alignment.Center).padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -255,12 +262,12 @@ private fun HeroTv(lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequeste
                         Text(if (saiu) "Assistir" else "Em breve", color = cor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
-                BotaoIconeTv(Lucide.Info, "Mais informações", focusKey = "hero:info") { abrirTitulo(nav, t) }
+                BotaoIconeTv(Lucide.Info, "Mais informações", focusKey = "$prefixo:info") { abrirTitulo(nav, t) }
                 if (ref != null) {
                     val naLista = remember(favs, ref) { Repository.isFavorite(ref) }
                     // em foco segura o destaque (o botão some se o próximo título não está no catálogo)
                     BotaoIconeTv(
-                        if (naLista) Lucide.Check else Lucide.Plus, "Minha lista", Modifier.onFocusChanged { focoLista = it.isFocused }, focusKey = "hero:lista",
+                        if (naLista) Lucide.Check else Lucide.Plus, "Minha lista", Modifier.onFocusChanged { focoLista = it.isFocused }, focusKey = "$prefixo:lista",
                     ) { toggleFavRef(context, ref) }
                 }
             }
@@ -282,7 +289,7 @@ private fun HeroTv(lista: List<TmdbCore.Item>, nav: Nav, assistir: FocusRequeste
                         // ◀ na primeira miniatura vai direto para o "Assistir"
                         .then(if (i == 0) Modifier.focusProperties { left = assistir } else Modifier)
                         .then(if (ativo) Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), W4.RadiusSm) else Modifier),
-                    focusKey = "hero:mini:$i",
+                    focusKey = "$prefixo:mini:$i",
                 ) {
                     AsyncImage(
                         img(item.fundo, "w300"), item.titulo, contentScale = ContentScale.Crop,
@@ -325,7 +332,7 @@ internal fun LogoOuTitulo(t: TmdbCore.Item, alturaMax: androidx.compose.ui.unit.
 }
 
 /** Não rola sozinho para mostrar o que ganhou foco (o Início rola por conta própria). */
-private object SemRolagemAutomatica : androidx.compose.foundation.gestures.BringIntoViewSpec {
+internal object SemRolagemAutomatica : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
@@ -367,7 +374,7 @@ internal fun MetaTv(t: TmdbCore.Item) {
 
 /** "Continuar assistindo": o que você começou, com a barrinha do quanto já viu. */
 @Composable
-private fun ContinuarTv(cont: List<Entry>) {
+internal fun ContinuarTv(cont: List<Entry>, prefixo: String = "cont") {
     val context = LocalContext.current
     TituloSecaoTv("Continuar assistindo")
     FileiraTv {
@@ -375,7 +382,7 @@ private fun ContinuarTv(cont: List<Entry>) {
             val e = cont[i]
             Box(Modifier.width(128.dp)) {
                 PosterCard(
-                    e.name, e.logo, key = "cont:${e.url}", progress = Repository.progress(e.url) ?: 0f,
+                    e.name, e.logo, key = "$prefixo:${e.url}", progress = Repository.progress(e.url) ?: 0f,
                     tmdbTitle = e.seriesName ?: e.name, tv = e.type == ContentType.SERIES,
                     onClick = { PlaybackQueue.start(context, cont, i) },
                 )

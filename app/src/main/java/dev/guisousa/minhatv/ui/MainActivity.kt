@@ -188,6 +188,9 @@ fun AppRoot(onLoaded: () -> Unit) {
                 true
             } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && i == Tab.HOME.ordinal && stack.isEmpty()) {
                 HomeFocus.entrar?.invoke() == true
+            } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && (i == Tab.MOVIES.ordinal || i == Tab.SERIES.ordinal)) {
+                // Filmes/Séries novos: mesma entrada do Início (topo da lista e foco no destaque)
+                CatalogoFocus.entrar[i == Tab.SERIES.ordinal]?.invoke() == true
             } else false
         }
     // se o Início não tiver cartão para focar, o foco fica na aba
@@ -270,8 +273,8 @@ fun AppRoot(onLoaded: () -> Unit) {
                     holder.SaveableStateProvider("tab:${t.name}") { when (t) {
                         Tab.HOME -> HomeTv(library, nav)
                         Tab.LIVE -> LiveScreen(library)
-                        Tab.MOVIES -> RowsScreen(library, ContentType.MOVIE, nav)
-                        Tab.SERIES -> RowsScreen(library, ContentType.SERIES, nav)
+                        Tab.MOVIES -> CatalogoTv(library, serie = false, nav)
+                        Tab.SERIES -> CatalogoTv(library, serie = true, nav)
                         Tab.MYLIST -> MyListScreen(library, nav)
                         Tab.SEARCH -> SearchScreen(library, nav)
                         Tab.SETTINGS -> SettingsScreen()
