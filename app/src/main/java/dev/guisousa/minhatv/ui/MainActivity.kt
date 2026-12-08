@@ -186,6 +186,8 @@ fun AppRoot(onLoaded: () -> Unit) {
                     focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
                 }
                 true
+            } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && i == Tab.HOME.ordinal && stack.isEmpty()) {
+                HomeFocus.entrar?.invoke() == true
             } else false
         }
     // se o Início não tiver cartão para focar, o foco fica na aba

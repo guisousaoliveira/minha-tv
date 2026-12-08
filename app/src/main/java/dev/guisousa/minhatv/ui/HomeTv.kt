@@ -65,6 +65,7 @@ import dev.guisousa.minhatv.data.Show
 import dev.guisousa.minhatv.player.PlaybackQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
@@ -87,6 +88,8 @@ private val FILEIRAS_INICIO_TV = listOf(
 
 private const val HERO_INTERVALO_MS = 8_000L
 private val HERO_ALTURA = 470.dp
+/** Onde a fileira em foco para: logo abaixo do menu de cima. */
+private val ANCORA_FILEIRA = 60.dp
 
 @Composable
 fun HomeTv(lib: Library, nav: Nav) {
@@ -116,22 +119,57 @@ fun HomeTv(lib: Library, nav: Nav) {
         HomeFocus.done = true
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScrollSpec) {
+    val rolagem = androidx.compose.foundation.lazy.rememberLazyListState()
+    val escopo = androidx.compose.runtime.rememberCoroutineScope()
+    // ▼ na aba do Início: volta ao topo e entra pelo "Assistir" do destaque (ou pela primeira fileira)
+    androidx.compose.runtime.DisposableEffect(destaques) {
+        HomeFocus.entrar = {
+            escopo.launch {
+                rolagem.scrollToItem(0)
+                repeat(6) {
+                    if (temFoco) return@launch
+                    runCatching { if (!destaques.isNullOrEmpty()) assistir.requestFocus() else primeiraFileira.requestFocus() }
+                    delay(60)
+                }
+            }
+            true
+        }
+        onDispose { HomeFocus.entrar = null }
+    }
+
+    // fileira em foco sobe e fica logo abaixo do menu, inteira: com a rolagem mínima o cartão do Top 10 em foco
+    // (que cresce um pouco) ficava cortado na beira de baixo da tela
+    val ancora = with(androidx.compose.ui.platform.LocalDensity.current) { ANCORA_FILEIRA.roundToPx() }
+    val Ancorada: @Composable (Int, @Composable () -> Unit) -> Unit = { indice, conteudo ->
+        // Column: título da seção e capas um embaixo do outro (num Box ficavam sobrepostos)
+        androidx.compose.foundation.layout.Column(Modifier.onFocusChanged { f ->
+            if (f.hasFocus) escopo.launch { rolagem.animateScrollToItem(indice, -ancora) }
+        }) { conteudo() }
+    }
+
+    // a rolagem de cima a baixo é só nossa (destaque no topo, fileira abaixo do menu): a rolagem automática do foco
+    // brigava com ela e às vezes cancelava a subida até o destaque. As fileiras rolam para os lados por conta própria.
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides SemRolagemAutomatica) {
         LazyColumn(
             Modifier.fillMaxSize().background(W4.Bg).onFocusChanged { temFoco = it.hasFocus },
+            state = rolagem,
             contentPadding = PaddingValues(bottom = 56.dp),
         ) {
-            item("hero") {
+            // foco em qualquer botão do destaque: mostra o destaque inteiro (a rolagem mínima parava nos botões)
+            item("hero", contentType = "hero") {
+              Box(Modifier.onFocusChanged { if (it.hasFocus && (rolagem.firstVisibleItemIndex != 0 || rolagem.firstVisibleItemScrollOffset != 0)) escopo.launch { rolagem.animateScrollToItem(0) } }) {
                 val l = destaques
                 when {
                     l == null -> Box(Modifier.fillMaxWidth().height(HERO_ALTURA).background(W4.Surface))
                     l.isEmpty() -> Spacer(Modifier.height(96.dp))
                     else -> HeroTv(l, nav, assistir)
                 }
+              }
             }
-            item(FILEIRAS_INICIO_TV[0].caminho) { FileiraTmdbTv(FILEIRAS_INICIO_TV[0], nav, primeiraFileira) }
-            if (cont.isNotEmpty()) item("continuar") { ContinuarTv(cont) }
-            FILEIRAS_INICIO_TV.drop(1).forEach { f -> item(f.caminho) { FileiraTmdbTv(f, nav) } }
+            item(FILEIRAS_INICIO_TV[0].caminho) { Ancorada(1) { FileiraTmdbTv(FILEIRAS_INICIO_TV[0], nav, primeiraFileira) } }
+            if (cont.isNotEmpty()) item("continuar") { Ancorada(2) { ContinuarTv(cont) } }
+            val base = if (cont.isNotEmpty()) 3 else 2
+            FILEIRAS_INICIO_TV.drop(1).forEachIndexed { n, f -> item(f.caminho) { Ancorada(base + n) { FileiraTmdbTv(f, nav) } } }
         }
     }
 }
@@ -260,10 +298,19 @@ internal fun LogoOuTitulo(t: TmdbCore.Item, alturaMax: androidx.compose.ui.unit.
         value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.logo(t.tipo, t.id) }.getOrNull() }
     }
     var falhou by remember(logo) { mutableStateOf(false) }
+    // logo preta ou escura (Duna, por exemplo) some no fundo escuro: nesses casos ela é pintada de branco
+    var escura by remember(logo) { mutableStateOf(false) }
+    val context = LocalContext.current
     if (logo != null && !falhou) {
+        val pedido = remember(logo) {
+            // allowHardware(false): a imagem precisa ficar legível para medir o quanto ela é escura
+            coil.request.ImageRequest.Builder(context).data(img(logo, "w500")).allowHardware(false).build()
+        }
         AsyncImage(
-            img(logo, "w500"), t.titulo, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
+            pedido, t.titulo, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
             onError = { falhou = true },
+            onSuccess = { r -> escura = logoEscura(r.result.drawable) },
+            colorFilter = if (escura) androidx.compose.ui.graphics.ColorFilter.tint(Color.White) else null,
             modifier = Modifier.heightIn(max = alturaMax).widthIn(max = larguraMax),
         )
     } else {
@@ -273,6 +320,25 @@ internal fun LogoOuTitulo(t: TmdbCore.Item, alturaMax: androidx.compose.ui.unit.
         )
     }
 }
+
+/** Não rola sozinho para mostrar o que ganhou foco (o Início rola por conta própria). */
+private object SemRolagemAutomatica : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/** Brilho médio dos pontos visíveis da logo (amostra em grade): abaixo de ~0,22 ela não aparece no fundo escuro. */
+private fun logoEscura(d: android.graphics.drawable.Drawable): Boolean = runCatching {
+    val b = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return false
+    var soma = 0.0; var n = 0
+    val passoX = (b.width / 48).coerceAtLeast(1); val passoY = (b.height / 24).coerceAtLeast(1)
+    for (y in 0 until b.height step passoY) for (x in 0 until b.width step passoX) {
+        val c = b.getPixel(x, y)
+        if (android.graphics.Color.alpha(c) < 128) continue
+        soma += (0.2126 * android.graphics.Color.red(c) + 0.7152 * android.graphics.Color.green(c) + 0.0722 * android.graphics.Color.blue(c)) / 255.0
+        n++
+    }
+    n > 0 && soma / n < 0.22
+}.getOrDefault(false)
 
 /** "★ 7,8 · 2025 · Série · Ação, Drama" */
 @Composable

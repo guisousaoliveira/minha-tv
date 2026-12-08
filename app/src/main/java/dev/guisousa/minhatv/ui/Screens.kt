@@ -130,6 +130,12 @@ internal object HomeFocus {
     @Volatile var done = false
     /** Sem cartão para focar: devolve o foco para a aba do Início (vem do AppRoot). */
     var fallback: (() -> Unit)? = null
+    /**
+     * ▼ na aba do Início já aberta: o Início novo volta para o topo e põe o foco no destaque. Sem isso o ▼
+     * procurava um cartão "abaixo" da aba numa lista rolada, achava o que estava escondido atrás do menu e travava.
+     * Devolve false quando não deu (aí o ▼ segue o caminho normal).
+     */
+    var entrar: (() -> Boolean)? = null
 }
 
 private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
