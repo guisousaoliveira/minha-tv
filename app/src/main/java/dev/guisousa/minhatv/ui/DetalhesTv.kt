@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +47,7 @@ import dev.guisousa.minhatv.data.Repository
 import dev.guisousa.minhatv.player.PlaybackQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
@@ -53,6 +55,14 @@ import kotlinx.coroutines.withContext
  * sem fonte (ou série), a TV não abre navegador, então mostra "Não disponível na TV" com um QR Code do
  * endereço no site — a pessoa aponta a câmera do celular e assiste por lá.
  */
+
+/** Imagem do TMDB: aceita endereço completo (ficha do catálogo) ou só o caminho ("/abc.jpg" ou "abc.jpg"). */
+internal fun urlImagemTv(f: String?, tamanho: String): String? = when {
+    f.isNullOrBlank() -> null
+    f.startsWith("http") -> f
+    f.startsWith("/") -> img(f, tamanho)
+    else -> img("/$f", tamanho)
+}
 
 internal const val SITE_W4LLE = "https://w4lle-tv.vercel.app"
 
@@ -86,7 +96,7 @@ fun DetalhesTmdbTv(t: TmdbCore.Item, nav: Nav) {
 
     TelaDetalhesTv(fundo = d?.fundo ?: t.fundo) {
         item("topo") {
-            Column(Modifier.padding(start = MARGEM_TV, end = MARGEM_TV, top = 150.dp).width(560.dp)) {
+            Column(Modifier.topoDetalhesTv().padding(start = MARGEM_TV, end = MARGEM_TV, top = 150.dp).width(560.dp)) {
                 LogoOuTitulo(t, alturaMax = 110.dp, larguraMax = 420.dp)
                 Spacer(Modifier.height(14.dp))
                 FichaTv(d, t)
@@ -124,17 +134,38 @@ fun DetalhesTmdbTv(t: TmdbCore.Item, nav: Nav) {
     }
 }
 
+/**
+ * Volta a lista para o topo. O topo (logo, ficha, botões) usa ao receber o foco: a rolagem mínima só garante
+ * o botão na tela, então ao subir das fileiras o logo ficava escondido atrás do menu.
+ */
+internal val LocalSubirDetalhes = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
+
+/** Topo dos Detalhes: com foco em qualquer botão dele, a tela rola até o começo. */
+@Composable
+internal fun Modifier.topoDetalhesTv(): Modifier {
+    val subir = LocalSubirDetalhes.current
+    return this.then(Modifier.onFocusChanged { if (it.hasFocus) subir() })
+}
+
 /** Fundo grande com degradês e a lista rolando por cima (todas as telas de Detalhes). */
 @Composable
 internal fun TelaDetalhesTv(fundo: String?, conteudo: LazyListScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(W4.Bg)) {
         if (fundo != null) {
-            AsyncImage(img(fundo, "w1280"), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(500.dp))
+            AsyncImage(urlImagemTv(fundo, "w1280"), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(500.dp))
             Box(Modifier.fillMaxWidth().height(500.dp).background(Brush.horizontalGradient(0f to W4.Bg, 0.5f to W4.Bg.copy(alpha = 0.6f), 0.9f to Color.Transparent)))
             Box(Modifier.fillMaxWidth().height(500.dp).background(Brush.verticalGradient(0f to W4.Bg.copy(alpha = 0.6f), 0.25f to Color.Transparent, 0.6f to Color.Transparent, 1f to W4.Bg)))
         }
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScrollSpec) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 56.dp), content = conteudo)
+        val rolagem = androidx.compose.foundation.lazy.rememberLazyListState()
+        val escopo = androidx.compose.runtime.rememberCoroutineScope()
+        val subir: () -> Unit = {
+            if (rolagem.firstVisibleItemIndex != 0 || rolagem.firstVisibleItemScrollOffset != 0) escopo.launch { rolagem.animateScrollToItem(0) }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScrollSpec,
+            LocalSubirDetalhes provides subir,
+        ) {
+            LazyColumn(Modifier.fillMaxSize(), state = rolagem, contentPadding = PaddingValues(bottom = 56.dp), content = conteudo)
         }
     }
 }

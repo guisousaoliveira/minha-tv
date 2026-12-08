@@ -288,11 +288,11 @@ fun AppRoot(onLoaded: () -> Unit) {
                     androidx.compose.runtime.key(i, d) {
                         val isTop = i == stack.lastIndex
                         androidx.compose.runtime.CompositionLocalProvider(LocalFocusEnabled provides isTop) {
-                            // Detalhes do TMDB vão até o topo (o fundo grande fica atrás do menu, como no Início)
-                            Box(Modifier.fillMaxSize().placedIf(isTop).background(Palette.Background).padding(top = if (d is Detail.OfTmdb) 0.dp else TOP_BAR)) {
+                            // Detalhes de filme/série vão até o topo (o fundo grande fica atrás do menu, como no Início)
+                            Box(Modifier.fillMaxSize().placedIf(isTop).background(Palette.Background).padding(top = if (d is Detail.Category) TOP_BAR else 0.dp)) {
                                 when (d) {
-                                    is Detail.OfShow -> holder.SaveableStateProvider("show:${d.show.key}") { SeriesDetailScreen(d.show) }
-                                    is Detail.OfMovie -> holder.SaveableStateProvider("movie:${d.entry.url}") { MovieDetailScreen(d.entry, nav) }
+                                    is Detail.OfShow -> holder.SaveableStateProvider("show:${d.show.key}") { DetalhesSerieTv(d.show, nav) }
+                                    is Detail.OfMovie -> holder.SaveableStateProvider("movie:${d.entry.url}") { DetalhesFilmeTv(d.entry, nav) }
                                     is Detail.Category -> holder.SaveableStateProvider("cat:${d.type}:${d.group}") { CategoryScreen(library, d.type, d.group, nav) }
                                     is Detail.OfTmdb -> holder.SaveableStateProvider("tmdb:${d.item.tipo}:${d.item.id}") { DetalhesTmdbTv(d.item, nav) }
                                 }
