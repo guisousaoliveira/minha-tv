@@ -21,6 +21,9 @@ android {
         val catalogUrl = (project.findProperty("CATALOG_URL") as? String)?.takeIf { it.isNotBlank() }
             ?: "https://badwolf.pages.dev/app/v2/"
         buildConfigField("String", "CATALOG_URL", "\"${if (catalogUrl.endsWith("/")) catalogUrl else "$catalogUrl/"}\"")
+        // Chave do TMDB (segredo TMDB_KEY do GitHub, entra só na hora do build; nunca no código nem no git).
+        // Alimenta as telas no visual W4LLE: fileiras, logos, elenco, trailer.
+        buildConfigField("String", "TMDB_KEY", "\"${System.getenv("TMDB_KEY").orEmpty()}\"")
     }
 
     signingConfigs {

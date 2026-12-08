@@ -124,6 +124,8 @@ sealed class Detail {
     data class OfShow(val show: Show) : Detail()
     data class OfMovie(val entry: dev.guisousa.minhatv.data.Entry) : Detail()
     data class Category(val type: ContentType, val group: String) : Detail()
+    /** Título do catálogo do TMDB que não temos (Detalhes com Fenix ou QR Code para o site). */
+    data class OfTmdb(val item: dev.guisousa.minhatv.core.TmdbCore.Item) : Detail()
 }
 
 /** Lê o status sozinho: assim só este texto se redesenha durante a importação, não a tela toda. */
@@ -235,6 +237,7 @@ fun AppRoot(onLoaded: () -> Unit) {
         openShow = { FocusMemory.push(); stack.add(Detail.OfShow(it)) },
         openMovie = { FocusMemory.push(); stack.add(Detail.OfMovie(it)) },
         openCategory = { type, group -> FocusMemory.push(); stack.add(Detail.Category(type, group)) },
+        openTmdb = { FocusMemory.push(); stack.add(Detail.OfTmdb(it)) },
     )
 
     val top = stack.lastOrNull()
@@ -263,7 +266,7 @@ fun AppRoot(onLoaded: () -> Unit) {
                     // Início, Filmes, Séries e Ao vivo vão até o topo (o menu fica por cima); o resto começa abaixo do menu
                     Box(Modifier.fillMaxSize().placedIf(on).padding(top = if (t in FULL_BLEED) 0.dp else TOP_BAR)) {
                     holder.SaveableStateProvider("tab:${t.name}") { when (t) {
-                        Tab.HOME -> HomeScreen(library, nav)
+                        Tab.HOME -> HomeTv(library, nav)
                         Tab.LIVE -> LiveScreen(library)
                         Tab.MOVIES -> RowsScreen(library, ContentType.MOVIE, nav)
                         Tab.SERIES -> RowsScreen(library, ContentType.SERIES, nav)
@@ -283,11 +286,13 @@ fun AppRoot(onLoaded: () -> Unit) {
                     androidx.compose.runtime.key(i, d) {
                         val isTop = i == stack.lastIndex
                         androidx.compose.runtime.CompositionLocalProvider(LocalFocusEnabled provides isTop) {
-                            Box(Modifier.fillMaxSize().placedIf(isTop).background(Palette.Background).padding(top = TOP_BAR)) {
+                            // Detalhes do TMDB vão até o topo (o fundo grande fica atrás do menu, como no Início)
+                            Box(Modifier.fillMaxSize().placedIf(isTop).background(Palette.Background).padding(top = if (d is Detail.OfTmdb) 0.dp else TOP_BAR)) {
                                 when (d) {
                                     is Detail.OfShow -> holder.SaveableStateProvider("show:${d.show.key}") { SeriesDetailScreen(d.show) }
                                     is Detail.OfMovie -> holder.SaveableStateProvider("movie:${d.entry.url}") { MovieDetailScreen(d.entry, nav) }
                                     is Detail.Category -> holder.SaveableStateProvider("cat:${d.type}:${d.group}") { CategoryScreen(library, d.type, d.group, nav) }
+                                    is Detail.OfTmdb -> holder.SaveableStateProvider("tmdb:${d.item.tipo}:${d.item.id}") { DetalhesTmdbTv(d.item, nav) }
                                 }
                             }
                         }
@@ -377,6 +382,8 @@ private val detailSaver = androidx.compose.runtime.saveable.listSaver<androidx.c
                 is Detail.OfShow -> "s" + detailJson.encodeToString(Show.serializer(), d.show)
                 is Detail.OfMovie -> "m" + detailJson.encodeToString(dev.guisousa.minhatv.data.Entry.serializer(), d.entry)
                 is Detail.Category -> "c" + d.type.ordinal + "|" + d.group
+                // só o básico: a tela busca o resto (ficha, elenco) no TMDB de novo
+                is Detail.OfTmdb -> "t" + d.item.tipo + "|" + d.item.id + "|" + d.item.data.orEmpty() + "|" + d.item.titulo
             }
         }
     },
@@ -387,6 +394,9 @@ private val detailSaver = androidx.compose.runtime.saveable.listSaver<androidx.c
                 when (s[0]) {
                     's' -> Detail.OfShow(detailJson.decodeFromString(Show.serializer(), s.substring(1)))
                     'm' -> Detail.OfMovie(detailJson.decodeFromString(dev.guisousa.minhatv.data.Entry.serializer(), s.substring(1)))
+                    't' -> s.substring(1).split('|', limit = 4).let { (tipo, id, data, titulo) ->
+                        Detail.OfTmdb(dev.guisousa.minhatv.core.TmdbCore.Item(id.toLong(), tipo, titulo, null, null, 0.0, data.ifBlank { null }, emptyList(), ""))
+                    }
                     else -> s.substring(1).let { r -> Detail.Category(ContentType.entries[r.substringBefore('|').toInt()], r.substringAfter('|')) }
                 }
             }.getOrNull()?.let { out += it }
@@ -395,7 +405,12 @@ private val detailSaver = androidx.compose.runtime.saveable.listSaver<androidx.c
     },
 )
 
-class Nav(val openShow: (Show) -> Unit, val openMovie: (dev.guisousa.minhatv.data.Entry) -> Unit, val openCategory: (ContentType, String) -> Unit)
+class Nav(
+    val openShow: (Show) -> Unit,
+    val openMovie: (dev.guisousa.minhatv.data.Entry) -> Unit,
+    val openCategory: (ContentType, String) -> Unit,
+    val openTmdb: (dev.guisousa.minhatv.core.TmdbCore.Item) -> Unit = {},
+)
 
 @Composable
 private fun IconNav(icon: List<String>, description: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {

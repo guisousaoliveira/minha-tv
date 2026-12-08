@@ -630,6 +630,41 @@ object Repository {
     fun isShowRef(e: Entry): Boolean = FavRefs.ehSerie(e.url)
 
     /** Série de uma referência "v2:e:<id>" (para abrir os detalhes a partir da Minha lista). */
+    // ---------- TMDB (telas no visual W4LLE) ----------
+
+    /** Catálogo do TMDB: as telas mostram tudo de lá; o que tocar vem do nosso catálogo ou do Fenix. */
+    val tmdb: dev.guisousa.minhatv.core.TmdbCore by lazy { dev.guisousa.minhatv.core.TmdbCore(dev.guisousa.minhatv.BuildConfig.TMDB_KEY) }
+
+    /** Título do TMDB que temos no catálogo: [Entry] de filme ou [Show]; null se não temos. */
+    fun porTmdb(tmdb: Long, serie: Boolean): Any? {
+        val d = dados ?: return null
+        return if (serie) tmdbSerie[tmdb]?.let { d.seriePorId[it] }?.let { (s, c) -> serieShow(d, s, c) }
+        else tmdbFilme[tmdb]?.let { d.filmePorId[it] }?.let { (f, c) -> filmeEntry(d, f, c) }
+    }
+
+    /** Código do TMDB de um título nosso ([Entry] de filme/episódio ou [Show]), para os Detalhes buscarem elenco, trailer etc. */
+    fun tmdbDe(item: Any): Long? = when (item) {
+        is Entry -> when {
+            item.url.startsWith(F) -> idOf(item.url, F)?.let { filmeTmdb[it] }
+            item.url.startsWith(E) -> idOf(item.url, E)?.let { serieTmdb[it] }
+            else -> null
+        }
+        is Show -> item.key.toLongOrNull()?.let { serieTmdb[it] }
+        else -> null
+    }
+
+    /** Filme fora do catálogo: procura fontes no Fenix (cobre quase tudo). Vazio = não achou. */
+    fun fenixFilme(tmdb: Long, titulo: String, capa: String?): List<Entry> {
+        val querLeg = preferredVersion == LEG
+        return FenixAddon.filme(tmdb).sortedBy { if (it.legendado == querLeg) 0 else 1 }.map { f ->
+            val v = if (f.legendado) LEG else DUB
+            Entry(
+                name = titulo, url = f.url, group = "Fenix", logo = capa, type = ContentType.MOVIE, version = v,
+                quality = listOfNotNull(f.qualidade, "Fenix", versionName(v)).joinToString(" · "),
+            )
+        }
+    }
+
     fun showOf(ref: String): Show? {
         val d = dados ?: return null
         val id = idOf(ref, E) ?: return null
