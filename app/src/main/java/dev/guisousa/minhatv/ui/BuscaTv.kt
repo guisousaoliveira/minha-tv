@@ -370,10 +370,10 @@ private fun PilulasW4(opcoes: List<Pair<String, String>>, atual: String, icone: 
 
 /** Pílula do W4: a escolhida fica branca; em foco também. */
 @Composable
-private fun PilulaW4(texto: String, icone: List<String>?, selecionada: Boolean, chave: String, contorno: Boolean = true, onClick: () -> Unit) {
+internal fun PilulaW4(texto: String, icone: List<String>?, selecionada: Boolean, chave: String, contorno: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     FocusBox(
         onClick = onClick,
-        modifier = Modifier.height(36.dp).then(if (selecionada || !contorno) Modifier else Modifier.border(1.dp, W4.BorderStrong, W4.Pill)),
+        modifier = modifier.height(36.dp).then(if (selecionada || !contorno) Modifier else Modifier.border(1.dp, W4.BorderStrong, W4.Pill)),
         shape = W4.Pill, background = if (selecionada) W4.Action else if (contorno) W4.Glass else Color.Transparent,
         focusScale = 1.06f, focusKey = chave,
     ) { f ->
@@ -429,7 +429,7 @@ private fun PosterCatalogoW4(c: CartaoBusca, largura: Dp, onClick: () -> Unit) {
 
 /** Mensagem central (vazio, erro), no visual W4. */
 @Composable
-private fun AvisoW4(icone: List<String>, titulo: String, texto: String?) {
+internal fun AvisoW4(icone: List<String>, titulo: String, texto: String?) {
     Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.background(W4.Glass, W4.Pill).padding(16.dp)) { LucideIcon(icone, W4.TextSecondary, size = 26.dp) }
         Spacer(Modifier.height(14.dp))

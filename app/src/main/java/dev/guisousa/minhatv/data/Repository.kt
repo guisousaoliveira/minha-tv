@@ -682,6 +682,27 @@ object Repository {
         favs.mapNotNull { entryOf(d, it) }.sortedBy { it.type }.also { favCache = favs to it }
     }
 
+    /**
+     * Aba "Já Assistidos" da Minha lista (igual ao celular): séries com algum episódio visto (dos recentes e da lista)
+     * e os filmes do catálogo marcados como vistos. Devolve [Show] para séries e [Entry] para filmes.
+     */
+    suspend fun watchedItems(): List<Any> = withContext(Dispatchers.Default) {
+        val d = dados ?: return@withContext emptyList()
+        val w = _watched.value
+        if (w.isEmpty()) return@withContext emptyList()
+        val out = ArrayList<Any>()
+        val seriesVistas = HashSet<Long>()
+        val urls = readRecent("v2_recent_vod").map { it.url } + _favorites.value
+        for (url in urls) {
+            if (url.startsWith(E) && url.hashCode().toString() in w) {
+                val sid = idOf(url, E) ?: continue
+                if (seriesVistas.add(sid)) d.seriePorId[sid]?.let { (s, c) -> out += serieShow(d, s, c) }
+            }
+        }
+        for (f in d.todosFilmes) if ((F + f.id).hashCode().toString() in w) out += filmeEntry(d, f)
+        out
+    }
+
     // ---------- Onde parou ----------
 
     fun getResume(url: String): Long = prefs.getLong("resume_" + url.hashCode(), 0)

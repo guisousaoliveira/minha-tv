@@ -184,7 +184,9 @@ fun AppRoot(onLoaded: () -> Unit) {
                 scope.launch {
                     delay(120) // espera a tela nova aparecer
                     // Busca: entra pela primeira tecla do teclado
-                    if (!(i == Tab.SEARCH.ordinal && BuscaFocus.entrar?.invoke() == true))
+                    val entrou = (i == Tab.SEARCH.ordinal && BuscaFocus.entrar?.invoke() == true) ||
+                        (i == Tab.MYLIST.ordinal && ListaFocus.entrar?.invoke() == true)
+                    if (!entrou)
                         focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
                 }
                 true
@@ -195,6 +197,8 @@ fun AppRoot(onLoaded: () -> Unit) {
                 CatalogoFocus.entrar[i == Tab.SERIES.ordinal]?.invoke() == true
             } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && i == Tab.SEARCH.ordinal) {
                 BuscaFocus.entrar?.invoke() == true
+            } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && i == Tab.MYLIST.ordinal) {
+                ListaFocus.entrar?.invoke() == true
             } else false
         }
     // se o Início não tiver cartão para focar, o foco fica na aba
@@ -279,7 +283,7 @@ fun AppRoot(onLoaded: () -> Unit) {
                         Tab.LIVE -> LiveScreen(library)
                         Tab.MOVIES -> CatalogoTv(library, serie = false, nav)
                         Tab.SERIES -> CatalogoTv(library, serie = true, nav)
-                        Tab.MYLIST -> MyListScreen(library, nav)
+                        Tab.MYLIST -> MinhaListaTv(library, nav)
                         Tab.SEARCH -> BuscaTv(library, nav)
                         Tab.SETTINGS -> SettingsScreen()
                     } }
