@@ -556,7 +556,7 @@ class PlayerActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
-            background = GradientDrawable().apply { setColor(0xD9141414.toInt()); cornerRadius = dp(16).toFloat() }
+            background = GradientDrawable().apply { setColor(0xD9111216.toInt()); cornerRadius = dp(20).toFloat() }
             setPadding(dp(36), dp(24), dp(36), dp(22))
             addView(SpinnerView(this@PlayerActivity), LinearLayout.LayoutParams(dp(52), dp(52)))
         }
@@ -575,7 +575,7 @@ class PlayerActivity : ComponentActivity() {
 
         // avisos curtos (canto superior)
         toast = text(15f, Color.WHITE).apply {
-            background = GradientDrawable().apply { setColor(0xE6141414.toInt()); cornerRadius = dp(4).toFloat() }
+            background = GradientDrawable().apply { setColor(0xE6111216.toInt()); setStroke(dp(1), 0x26FFFFFF); cornerRadius = dp(14).toFloat() }
             setPadding(dp(18), dp(10), dp(18), dp(10))
             visibility = View.GONE
         }
@@ -591,9 +591,13 @@ class PlayerActivity : ComponentActivity() {
     private fun text(sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         setTextColor(color)
         textSizeUi(sp)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        typeface = if (bold) interBold else interRegular
         maxLines = 2
     }
+
+    // Inter, a mesma fonte do resto do app (se falhar, fica a do sistema)
+    private val interBold: Typeface by lazy { runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, dev.guisousa.minhatv.R.font.inter_bold) }.getOrNull() ?: Typeface.DEFAULT_BOLD }
+    private val interRegular: Typeface by lazy { runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, dev.guisousa.minhatv.R.font.inter_regular) }.getOrNull() ?: Typeface.DEFAULT }
 
     private fun match() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
@@ -1661,7 +1665,7 @@ class PlayerActivity : ComponentActivity() {
     private fun buildNextCard(root: FrameLayout) {
         nextCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { setColor(0xF0000000.toInt()); setStroke(dp(1), 0x26FFFFFF); cornerRadius = dp(6).toFloat() }
+            background = GradientDrawable().apply { setColor(0xF0111216.toInt()); setStroke(dp(1), 0x33FFFFFF); cornerRadius = dp(20).toFloat() }
             setPadding(dp(20), dp(16), dp(20), dp(16))
             visibility = View.GONE
         }
@@ -1690,7 +1694,7 @@ class PlayerActivity : ComponentActivity() {
         errorCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = GradientDrawable().apply { setColor(0xF2141414.toInt()); setStroke(dp(1), 0x26FFFFFF); cornerRadius = dp(16).toFloat() }
+            background = GradientDrawable().apply { setColor(0xF2111216.toInt()); setStroke(dp(1), 0x33FFFFFF); cornerRadius = dp(20).toFloat() }
             setPadding(dp(44), dp(32), dp(44), dp(28))
             visibility = View.GONE
         }

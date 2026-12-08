@@ -32,6 +32,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -95,7 +96,7 @@ private fun CinemaBackdrop(header: HeaderState, destaque: Repository.Destaque?, 
                 // canal: logo inteira à direita, num brilho suave
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(top = 90.dp, end = 80.dp).size(width = 380.dp, height = 214.dp)
-                        .background(Brush.radialGradient(listOf(Color(0x3300E5FF), Color.Transparent))),
+                        .background(Brush.radialGradient(listOf(Color(0x1AFFFFFF), Color.Transparent))),
                 ) {
                     AsyncImage(header.image, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(30.dp))
                 }
@@ -133,7 +134,7 @@ private fun CinemaInfo(
     Column(Modifier.fillMaxWidth().height(heroHeight).padding(start = infoStart, top = infoTop, end = 56.dp)) {
         Text(
             (header.subtitle ?: fallbackSub).uppercase(), fontSize = 14.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold,
-            color = Palette.Brand, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(560.dp),
+            color = Palette.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(560.dp),
         )
         Spacer(Modifier.height(8.dp))
         // título em 2 linhas: a sinopse fica com 2 (senão passa da área do destaque)
@@ -184,7 +185,8 @@ private fun MetaLine(d: Repository.Destaque, generosFicha: List<String>?) {
 private fun Tag(text: String) {
     Text(
         text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.Text, maxLines = 1,
-        modifier = Modifier.border(1.dp, Color(0x99FFFFFF), RoundedCornerShape(3.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+        // etiqueta no estilo W4LLE: vidro escuro, borda fina, cantos levemente redondos
+        modifier = Modifier.clip(W4.RadiusXs).background(W4.Glass).border(1.dp, W4.BorderStrong, W4.RadiusXs).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
 

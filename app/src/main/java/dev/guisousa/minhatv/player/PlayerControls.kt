@@ -87,6 +87,12 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
 
     private fun dp(v: Int) = context.ui(v)
 
+    // mesma fonte (Inter) e mesmo estilo de vidro do resto do app; se a fonte falhar, fica a do sistema
+    private val interBold: Typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, dev.guisousa.minhatv.R.font.inter_bold) }.getOrNull() ?: Typeface.DEFAULT_BOLD
+    private val interRegular: Typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, dev.guisousa.minhatv.R.font.inter_regular) }.getOrNull() ?: Typeface.DEFAULT
+    private fun glass(radius: Float, fill: Int = 0xC2111216.toInt(), stroke: Int = 0x33FFFFFF) =
+        GradientDrawable().apply { setColor(fill); setStroke(dp(1), stroke); cornerRadius = radius }
+
     val top: LinearLayout
     val bottom: LinearLayout
     val kicker: TextView
@@ -123,8 +129,8 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
             visibility = View.GONE
         }
         seekLabel = label(16f, Color.BLACK, bold = true).apply {
-            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(4).toFloat() }
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(999).toFloat() }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             visibility = View.INVISIBLE
         }
         bottom.addView(seekLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
@@ -134,7 +140,7 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(8))
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(0x33FFFFFF); cornerRadius = dp(6).toFloat() })
+                addState(intArrayOf(android.R.attr.state_focused), glass(dp(999).toFloat(), fill = 0x26FFFFFF))
                 addState(intArrayOf(), GradientDrawable().apply { setColor(0x00000000) })
             }
         }
@@ -164,16 +170,17 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
     private fun label(sp: Float, color: Int, bold: Boolean = false) = TextView(context).apply {
         setTextColor(color)
         textSizeUi(sp)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        typeface = if (bold) interBold else interRegular
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
     private fun bg(round: Boolean): StateListDrawable {
-        val r = if (round) dp(28).toFloat() else dp(4).toFloat()
+        // todos em pílula, como no celular: vidro escuro com borda fina; em foco, branco
+        val r = dp(999).toFloat()
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = r })
-            addState(intArrayOf(), GradientDrawable().apply { setColor(0x2EFFFFFF); cornerRadius = r })
+            addState(intArrayOf(), glass(r))
         }
     }
 
@@ -202,9 +209,9 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
         this.text = text
         setTextColor(textColors)
         textSizeUi(15f)
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = interBold
         maxLines = 1
-        setPadding(dp(18), dp(11), dp(18), dp(11))
+        setPadding(dp(22), dp(12), dp(22), dp(12))
         setOnClickListener { onClick() }
         // cor do texto trocada na mão: em algumas TVs a lista de cores por estado não era aplicada
         // e o botão em foco ficava branco com texto branco
@@ -252,8 +259,9 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
 
     private val panel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(0xF20A0A0A.toInt())
-        setPadding(dp(28), dp(36), dp(28), dp(28))
+        // painel lateral como cartão de vidro com cantos redondos, solto da borda
+        background = glass(dp(20).toFloat(), fill = 0xF0111216.toInt())
+        setPadding(dp(20), dp(28), dp(20), dp(20))
         visibility = View.GONE
     }
     private val panelTitle = label(20f, Color.WHITE, bold = true).apply { setPadding(dp(12), 0, dp(12), dp(16)) }
@@ -266,7 +274,7 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
     init {
         panel.addView(panelTitle)
         panel.addView(panelScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(panel, FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
+        root.addView(panel, FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).apply { setMargins(dp(24), dp(24), dp(24), dp(24)) })
     }
 
     private val dimOnFocus = ColorStateList(
@@ -283,8 +291,8 @@ class PlayerControls(private val context: Context, root: FrameLayout) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(4).toFloat() })
-                    addState(intArrayOf(), GradientDrawable().apply { setColor(if (c.selected) 0x2EFFFFFF else 0x00000000); cornerRadius = dp(4).toFloat() })
+                    addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(12).toFloat() })
+                    addState(intArrayOf(), GradientDrawable().apply { setColor(if (c.selected) 0x1FFFFFFF else 0x00000000); cornerRadius = dp(12).toFloat() })
                 }
                 isFocusable = true
                 isClickable = true

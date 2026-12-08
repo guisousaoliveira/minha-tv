@@ -507,14 +507,14 @@ private fun ChannelPreview(e: Entry?, video: Boolean, fullscreenHint: Boolean) {
     Column(Modifier.width(424.dp).fillMaxHeight().padding(end = 56.dp, top = 4.dp)) {
         if (e == null) return@Column
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(W4.RadiusLg)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1A1A1F), Color(0xFF0B0B0E)))),
         ) {
             Logo(e.logo, Modifier.align(Alignment.Center).size(width = 200.dp, height = 112.dp), fallback = e.name)
             // o canal tocando de verdade (sem tirar a logo até a imagem chegar)
             dev.guisousa.minhatv.player.LivePreviewVideo(if (video) e else null, active = LocalFocusEnabled.current, modifier = Modifier.matchParentSize())
             Row(
-                Modifier.align(Alignment.TopStart).padding(12.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Live).padding(horizontal = 8.dp, vertical = 3.dp),
+                Modifier.align(Alignment.TopStart).padding(12.dp).clip(W4.RadiusXs).background(Palette.Live).padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(Color.White))
@@ -560,7 +560,7 @@ private fun ChannelPreview(e: Entry?, video: Boolean, fullscreenHint: Boolean) {
         }
         if (upcoming.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            Text("A SEGUIR", fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, color = Palette.Brand)
+            Text("A SEGUIR", fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, color = Palette.TextDim)
             Spacer(Modifier.height(6.dp))
             upcoming.forEach { p ->
                 Row(Modifier.padding(vertical = 4.dp)) {
@@ -600,11 +600,11 @@ fun ChannelList(
                 focusKey = "l:${e.url}",
                 focusScale = 1.03f,
                 background = Color(0x0FFFFFFF),
-                shape = RoundedCornerShape(8.dp),
+                shape = W4.RadiusMd,
             ) { focused ->
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 1}", Modifier.width(44.dp), fontSize = 14.sp, color = if (focused) Palette.OnFocus else Palette.TextFaint)
-                    Logo(e.logo, Modifier.size(width = 80.dp, height = 46.dp).clip(RoundedCornerShape(4.dp)), fallback = e.name)
+                    Logo(e.logo, Modifier.size(width = 80.dp, height = 46.dp).clip(W4.RadiusXs), fallback = e.name)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -762,7 +762,7 @@ private val KEYS = listOf("abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567
 private fun SearchKeyboard(query: String, searching: Boolean, onQuery: (String) -> Unit, onSystem: () -> Unit) {
     val recent = remember(query.isBlank()) { Repository.recentSearches() }
     Column(
-        Modifier.width(352.dp).fillMaxHeight().background(Color(0xFF0B0B0E)).padding(start = 40.dp, end = 24.dp, top = 84.dp),
+        Modifier.width(352.dp).fillMaxHeight().background(W4.Surface).padding(start = 40.dp, end = 24.dp, top = 84.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, null, tint = Palette.TextDim, modifier = Modifier.size(22.dp))
@@ -775,7 +775,7 @@ private fun SearchKeyboard(query: String, searching: Boolean, onQuery: (String) 
             if (searching) Spinner(18.dp)
         }
         Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Brand))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(W4.Action))
         Spacer(Modifier.height(16.dp))
         KEYS.forEach { row ->
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -791,7 +791,7 @@ private fun SearchKeyboard(query: String, searching: Boolean, onQuery: (String) 
         Key("Teclado do sistema / voz", Modifier.size(width = 282.dp, height = 40.dp), small = true) { onSystem() }
         if (recent.isNotEmpty() && query.isBlank()) {
             Spacer(Modifier.height(18.dp))
-            Text("BUSCAS RECENTES", fontSize = 13.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, color = Palette.Brand)
+            Text("BUSCAS RECENTES", fontSize = 13.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, color = Palette.TextDim)
             Spacer(Modifier.height(6.dp))
             recent.take(4).forEach { r ->
                 Key(r, Modifier.padding(bottom = 4.dp).size(width = 282.dp, height = 34.dp), small = true, start = true) { onQuery(r) }
@@ -802,7 +802,7 @@ private fun SearchKeyboard(query: String, searching: Boolean, onQuery: (String) 
 
 @Composable
 private fun Key(label: String, modifier: Modifier, small: Boolean = false, start: Boolean = false, onClick: () -> Unit) {
-    FocusBox(onClick = onClick, modifier = modifier, focusScale = 1.06f, background = Color(0x14FFFFFF), shape = RoundedCornerShape(6.dp)) { focused ->
+    FocusBox(onClick = onClick, modifier = modifier, focusScale = 1.06f, background = W4.SurfaceRaised, shape = W4.RadiusSm) { focused ->
         Text(
             label, fontSize = if (small) 14.sp else 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (focused) Palette.OnFocus else Palette.Text,
@@ -898,7 +898,7 @@ private fun ContaRow() {
     var entrando by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val u = usuario
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = W4.RadiusLg
     Box(
         Modifier
             .fillMaxWidth()
@@ -971,7 +971,7 @@ internal fun EntrarDialog(onClose: () -> Unit, boasVindas: Boolean = false) {
             Modifier.fillMaxSize().background(Color(0xF506070A)),
             contentAlignment = Alignment.Center,
         ) {
-            val cardShape = RoundedCornerShape(20.dp)
+            val cardShape = W4.RadiusXl
             Row(
                 Modifier
                     .widthIn(max = 980.dp)
@@ -994,7 +994,7 @@ internal fun EntrarDialog(onClose: () -> Unit, boasVindas: Boolean = false) {
                             .size(264.dp)
                             .clip(qrFrame)
                             .background(Color.White)
-                            .border(2.dp, Palette.Brand.copy(alpha = 0.45f), qrFrame)
+                            .border(2.dp, W4.BorderStrong, qrFrame)
                             .padding(14.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1044,15 +1044,15 @@ internal fun EntrarDialog(onClose: () -> Unit, boasVindas: Boolean = false) {
                         Spacer(Modifier.width(10.dp))
                         Text("BAD WOLF", fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = Palette.Text)
                         Spacer(Modifier.width(6.dp))
-                        Text("TV", fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = Palette.Brand)
+                        Text("TV", fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = Palette.Text)
                         Spacer(Modifier.width(14.dp))
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Palette.BrandSoft)
+                                .background(W4.Glass)
                                 .padding(horizontal = 10.dp, vertical = 3.dp),
                         ) {
-                            Text("CONTA OPCIONAL", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Palette.Brand)
+                            Text("CONTA OPCIONAL", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Palette.TextDim)
                         }
                     }
 
@@ -1115,7 +1115,7 @@ internal fun EntrarDialog(onClose: () -> Unit, boasVindas: Boolean = false) {
                                     codigo?.let { Conta.mostrarCodigo(it) } ?: "····-····",
                                     fontSize = 36.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Palette.Brand,
+                                    color = Palette.Text,
                                     letterSpacing = 5.sp,
                                 )
                             }
@@ -1147,11 +1147,11 @@ private fun AuthStep(number: Int, text: String) {
             Modifier
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(Palette.BrandSoft)
-                .border(1.dp, Palette.Brand.copy(alpha = 0.55f), CircleShape),
+                .background(W4.Glass)
+                .border(1.dp, W4.BorderStrong, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text("$number", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.Brand)
+            Text("$number", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
         }
         Spacer(Modifier.width(12.dp))
         Text(text, fontSize = 15.sp, color = Palette.Text, lineHeight = 20.sp)

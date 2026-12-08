@@ -229,7 +229,7 @@ fun VodGridScreen(lib: Library, type: ContentType, group: String, nav: Nav) {
                             onClick = { if (idx < 0) { letter = c; header.title = null; header.subtitle = null; header.image = null; scope.launch { gridState.scrollToItem(0) } } else scope.launch { gridState.scrollToItem(idx) } },
                             onFocused = { if (idx >= 0) scope.launch { gridState.scrollToItem(idx) } },
                             selected = paged && c == letter,
-                            modifier = Modifier.fillMaxWidth().height(30.dp).focusRequester(letterRequesters.getOrPut(c) { FocusRequester() }), focusScale = 1f, background = Color.Transparent, shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth().height(30.dp).focusRequester(letterRequesters.getOrPut(c) { FocusRequester() }), focusScale = 1f, background = Color.Transparent, shape = W4.RadiusXs,
                         ) { focused ->
                             Text(
                                 c.toString(), Modifier.align(Alignment.Center), textAlign = TextAlign.Center,

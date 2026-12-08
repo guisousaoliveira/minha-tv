@@ -4,6 +4,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,13 +65,14 @@ private fun clock(ms: Long): String {
 @Composable
 private fun Backdrop(image: String?) {
     if (image.isNullOrBlank()) return
-    Box(Modifier.fillMaxWidth().height(420.dp)) {
+    // como no celular: a imagem aparece forte à direita e some para o fundo à esquerda e embaixo
+    Box(Modifier.fillMaxWidth().height(600.dp)) {
         AsyncImage(
             model = image, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().alpha(0.28f),
+            modifier = Modifier.fillMaxSize().alpha(0.55f),
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x66000000), Palette.Background))))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Palette.Background, Color.Transparent))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x33000000), 0.55f to Color(0x99000000), 1f to Palette.Background)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Palette.Background, 0.45f to Palette.Background.copy(alpha = 0.6f), 1f to Color.Transparent)))
     }
 }
 
@@ -88,8 +90,9 @@ private fun BigButton(
         LaunchedEffect(Unit) { if (!done) { delay(80); runCatching { requester.requestFocus() }; done = true } }
     }
     FocusBox(
-        onClick = onClick, shape = RoundedCornerShape(6.dp), focusKey = key,
-        modifier = Modifier.height(52.dp).then(if (requester != null) Modifier.focusRequester(requester) else Modifier),
+        // botão em pílula como no celular: vidro escuro com borda fina; com foco vira branco
+        onClick = onClick, shape = W4.Pill, focusKey = key, background = W4.Glass,
+        modifier = Modifier.height(52.dp).border(1.dp, W4.BorderStrong, W4.Pill).then(if (requester != null) Modifier.focusRequester(requester) else Modifier),
     ) { focused ->
         Row(Modifier.align(Alignment.Center).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
@@ -106,7 +109,7 @@ private fun BigButton(
 private fun DetailTop(kind: String, title: String, poster: String?, info: List<String>, overview: String? = null, year: Int? = null, buttons: @Composable () -> Unit) {
     Row(Modifier.padding(start = 48.dp, end = 48.dp, top = 20.dp)) {
         // sem capa (ou capa quebrada): a mesma capa de texto dos cartões
-        val posterMod = Modifier.width(152.dp).height(228.dp).clip(RoundedCornerShape(6.dp))
+        val posterMod = Modifier.width(152.dp).height(228.dp).clip(W4.RadiusMd)
         var broken by remember(poster) { mutableStateOf(BrokenImages.has(poster)) }
         if (poster.isNullOrBlank() || broken) TextCover(title, year, posterMod)
         else Logo(poster, posterMod, fallback = title, crop = true, onError = { broken = true })
@@ -300,7 +303,7 @@ private fun EpisodeCard(e: Entry, i: Int, fallbackImage: String?, seen: Boolean,
     val duration = Repository.duration(e.url)
     Column {
         FocusBox(
-            onClick = onClick, onLongClick = { toggleFav(context, e) }, frame = true, focusScale = 1.05f,
+            onClick = onClick, onLongClick = { toggleFav(context, e) }, frame = true, focusScale = 1.05f, shape = W4.RadiusMd,
             modifier = Modifier.width(300.dp).height(162.dp), focusKey = "e:${e.url}",
         ) {
             Logo(e.logo ?: fallbackImage, Modifier.fillMaxSize().alpha(0.55f), fallback = e.name, crop = true)
@@ -313,7 +316,7 @@ private fun EpisodeCard(e: Entry, i: Int, fallbackImage: String?, seen: Boolean,
             if (seen) {
                 Text(
                     "Visto", Modifier.align(Alignment.TopEnd).padding(8.dp)
-                        .background(Color(0xE6000000), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        .background(W4.Glass, W4.RadiusXs).padding(horizontal = 8.dp, vertical = 3.dp),
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text,
                 )
             }

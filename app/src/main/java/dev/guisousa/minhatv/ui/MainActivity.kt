@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -298,7 +299,7 @@ fun AppRoot(onLoaded: () -> Unit) {
         Row(
             Modifier.fillMaxWidth()
                 // o menu fica por cima da tela (o fundo do destaque passa por trás dele)
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xE606070A), androidx.compose.ui.graphics.Color.Transparent)))
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to W4.Bg.copy(alpha = 0.92f), 0.6f to W4.Bg.copy(alpha = 0.6f), 1f to androidx.compose.ui.graphics.Color.Transparent))
                 // subindo da tela para o menu, o foco cai na aba aberta (e não sempre no Início)
                 .focusProperties { enter = { tabRequesters[tab] } }
                 .onFocusChanged { topFocused = it.hasFocus }
@@ -309,21 +310,36 @@ fun AppRoot(onLoaded: () -> Unit) {
         ) {
             BrandMark()
             Spacer(Modifier.width(28.dp))
-            Tab.entries.forEachIndexed { i, t ->
-                if (t == Tab.SEARCH || t == Tab.SETTINGS) return@forEachIndexed
-                NavItem(
-                    t.title,
-                    selected = tab == i,
-                    onClick = { openTab(i) },
-                    modifier = tabModifier(i),
-                )
+            // abas numa pílula de vidro, como a barra do celular/Windows
+            Row(
+                Modifier.clip(W4.Pill).background(W4.Glass).border(1.dp, W4.Border, W4.Pill).padding(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Tab.entries.forEachIndexed { i, t ->
+                    if (t == Tab.SEARCH || t == Tab.SETTINGS) return@forEachIndexed
+                    NavItem(
+                        t.title,
+                        selected = tab == i,
+                        onClick = { openTab(i) },
+                        modifier = tabModifier(i),
+                        icon = when (t) {
+                            Tab.HOME -> Lucide.House
+                            Tab.LIVE -> Lucide.Tv
+                            Tab.MOVIES -> Lucide.Film
+                            Tab.SERIES -> Lucide.Clapperboard
+                            else -> Lucide.Bookmark
+                        },
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             StatusText()
             Spacer(Modifier.width(12.dp))
             // busca (lupa) e ajustes (engrenagem) como ícones, à direita
-            IconNav(androidx.compose.material.icons.Icons.Filled.Search, "Buscar", selected = Tab.entries[tab] == Tab.SEARCH, modifier = tabModifier(Tab.SEARCH.ordinal)) { openTab(Tab.SEARCH.ordinal) }
-            IconNav(androidx.compose.material.icons.Icons.Filled.Settings, "Ajustes", selected = Tab.entries[tab] == Tab.SETTINGS, modifier = tabModifier(Tab.SETTINGS.ordinal)) { openTab(Tab.SETTINGS.ordinal) }
+            IconNav(Lucide.Search, "Buscar", selected = Tab.entries[tab] == Tab.SEARCH, modifier = tabModifier(Tab.SEARCH.ordinal)) { openTab(Tab.SEARCH.ordinal) }
+            Spacer(Modifier.width(8.dp))
+            IconNav(Lucide.Settings, "Ajustes", selected = Tab.entries[tab] == Tab.SETTINGS, modifier = tabModifier(Tab.SETTINGS.ordinal)) { openTab(Tab.SETTINGS.ordinal) }
         }
 
         if (showWelcomeAuth) {
@@ -346,9 +362,8 @@ private fun BrandMark() {
             modifier = Modifier.size(30.dp),
         )
         Spacer(Modifier.width(10.dp))
-        Text("BAD WOLF", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp), color = Palette.Text)
-        Spacer(Modifier.width(6.dp))
-        Text("TV", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp), color = Palette.Brand)
+        // marca como no celular/Windows: BAD WOLF em ExtraBold, sem o "TV" ciano
+        Text("BAD WOLF", style = TextStyle(fontFamily = W4.Inter, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp), color = Palette.Text)
     }
 }
 
@@ -383,36 +398,40 @@ private val detailSaver = androidx.compose.runtime.saveable.listSaver<androidx.c
 class Nav(val openShow: (Show) -> Unit, val openMovie: (dev.guisousa.minhatv.data.Entry) -> Unit, val openCategory: (ContentType, String) -> Unit)
 
 @Composable
-private fun IconNav(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FocusBox(onClick = onClick, modifier = modifier, focusScale = 1f, background = if (selected) Palette.SurfaceHigh else androidx.compose.ui.graphics.Color.Transparent, shape = RoundedCornerShape(50)) { focused ->
-        androidx.compose.material3.Icon(
-            icon, contentDescription = description,
-            tint = if (focused) Palette.OnFocus else if (selected) Palette.Text else Palette.TextDim,
-            modifier = Modifier.padding(9.dp).size(22.dp),
+private fun IconNav(icon: List<String>, description: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // botão redondo de vidro (como a busca/perfil do W4LLE); com o foco vira um círculo branco
+    FocusBox(
+        onClick = onClick, modifier = modifier.border(1.dp, if (selected) W4.BorderStrong else W4.Border, androidx.compose.foundation.shape.CircleShape),
+        focusScale = 1.06f, background = if (selected) W4.SurfaceRaised else W4.Glass, shape = androidx.compose.foundation.shape.CircleShape,
+    ) { focused ->
+        LucideIcon(
+            icon, tint = if (focused) Palette.OnFocus else if (selected) Palette.Text else Palette.TextDim,
+            modifier = Modifier.padding(11.dp), size = 22.dp, traco = if (selected || focused) 2.4f else 2f, descricao = description,
         )
     }
 }
 
 /**
- * Aba do menu. Aberta: texto branco + traço ciano com a largura do texto. Com o foco: pílula branca, texto escuro.
- * As outras: cinza claro.
+ * Aba do menu, no estilo W4LLE: ícone + nome numa pílula. Aberta: pílula de vidro clara, texto branco.
+ * Com o foco do controle: pílula branca, texto escuro. As outras: cinza claro.
  */
 @Composable
-private fun NavItem(title: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FocusBox(onClick = onClick, modifier = modifier, focusScale = 1f, background = androidx.compose.ui.graphics.Color.Transparent, shape = RoundedCornerShape(50)) { focused ->
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 5.dp).width(IntrinsicSize.Max)) {
+private fun NavItem(title: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: List<String>) {
+    FocusBox(
+        onClick = onClick, modifier = modifier, focusScale = 1f,
+        background = if (selected) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent,
+        shape = W4.Pill,
+    ) { focused ->
+        val cor = if (focused) Palette.OnFocus else if (selected) Palette.Text else Palette.TextDim
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            LucideIcon(icon, cor, size = 18.dp, traco = if (selected || focused) 2.4f else 2f)
+            Spacer(Modifier.width(9.dp))
             Text(
                 title,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
-                fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (focused) Palette.OnFocus else if (selected) Palette.Text else Palette.TextDim,
-            )
-            Spacer(Modifier.height(3.dp))
-            Box(
-                Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(
-                    if (selected && !focused) Palette.Brand else androidx.compose.ui.graphics.Color.Transparent,
-                ),
+                fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                color = cor,
             )
         }
     }

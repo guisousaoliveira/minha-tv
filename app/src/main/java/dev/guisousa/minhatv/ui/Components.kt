@@ -47,6 +47,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,24 +65,24 @@ import coil.compose.AsyncImage
 import dev.guisousa.minhatv.data.GroupInfo
 import dev.guisousa.minhatv.data.Library
 
-/** Paleta de cores — Design System "Obsidian Cinema" (Bad Wolf TV). */
+/** Paleta de cores da TV, agora com os valores do visual W4LLE (ver [W4]), igual ao celular e ao Windows. */
 object Palette {
-    val Background = Color(0xFF06070A)
-    val Surface = Color(0xFF111318)
-    val SurfaceHigh = Color(0xFF1A1E28)
-    val SurfaceGlass = Color(0xD6111318)
-    val Text = Color(0xFFF8FAFC)
-    val TextDim = Color(0xFF94A3B8)
+    val Background = W4.Bg
+    val Surface = W4.Surface
+    val SurfaceHigh = W4.SurfaceRaised
+    val SurfaceGlass = W4.Glass
+    val Text = W4.Text
+    val TextDim = W4.TextSecondary
     /** Texto auxiliar (contadores, horários). */
-    val TextFaint = Color(0xFF64748B)
+    val TextFaint = W4.TextMuted
     /** Sinopses: confortável para leitura na TV. */
-    val TextBody = Color(0xFFD0D5DD)
-    val Focus = Color(0xFFF8FAFC)
-    val OnFocus = Color(0xFF041218)
-    val Live = Color(0xFFFF3B5C)
-    val Success = Color(0xFF22C55E)
-    val Error = Color(0xFFFF6B6B)
-    val Hairline = Color(0x14FFFFFF)
+    val TextBody = Color(0xD9EBEBF5)
+    val Focus = W4.Action
+    val OnFocus = W4.OnAction
+    val Live = W4.Live
+    val Success = W4.Success
+    val Error = W4.Danger
+    val Hairline = W4.Border
     /** Ciano elétrico da marca Bad Wolf TV. */
     val Brand = Color(0xFF00E5FF)
     val BrandSoft = Color(0x2400E5FF)
@@ -102,6 +103,18 @@ fun MinhaTvTheme(content: @Composable () -> Unit) {
     }
 }
 
+/** Todos os textos do app na fonte Inter (a mesma do celular e do Windows). */
+private val interTypography = androidx.compose.material3.Typography().let { t ->
+    fun androidx.compose.ui.text.TextStyle.inter() = copy(fontFamily = W4.Inter)
+    t.copy(
+        displayLarge = t.displayLarge.inter(), displayMedium = t.displayMedium.inter(), displaySmall = t.displaySmall.inter(),
+        headlineLarge = t.headlineLarge.inter(), headlineMedium = t.headlineMedium.inter(), headlineSmall = t.headlineSmall.inter(),
+        titleLarge = t.titleLarge.inter(), titleMedium = t.titleMedium.inter(), titleSmall = t.titleSmall.inter(),
+        bodyLarge = t.bodyLarge.inter(), bodyMedium = t.bodyMedium.inter(), bodySmall = t.bodySmall.inter(),
+        labelLarge = t.labelLarge.inter(), labelMedium = t.labelMedium.inter(), labelSmall = t.labelSmall.inter(),
+    )
+}
+
 @Composable
 private fun ThemeColors(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -112,6 +125,7 @@ private fun ThemeColors(content: @Composable () -> Unit) {
             onBackground = Palette.Text,
             onSurface = Palette.Text,
         ),
+        typography = interTypography,
         content = content,
     )
 }
@@ -129,7 +143,7 @@ fun FocusBox(
     selected: Boolean = false,
     frame: Boolean = false,
     focusScale: Float = 1.03f,
-    shape: Shape = RoundedCornerShape(6.dp),
+    shape: Shape = W4.RadiusSm,
     background: Color = Palette.Surface,
     focusKey: String? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
@@ -164,9 +178,11 @@ fun FocusBox(
                 if (it.isFocused && !focused) onFocused?.invoke()
                 focused = it.isFocused
             }
+            // capas em foco: brilho branco suave em volta + borda branca (o "anel" de foco do W4LLE)
+            .then(if (focused && frame) Modifier.shadow(18.dp, shape, ambientColor = Color.White, spotColor = Color.White) else Modifier)
             .clip(shape)
             .background(bg)
-            .then(if (focused && frame) Modifier.border(2.5.dp, Palette.Brand, shape) else Modifier)
+            .then(if (focused && frame) Modifier.border(3.dp, W4.Action, shape) else Modifier)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -212,11 +228,15 @@ fun textOn(focused: Boolean, dim: Boolean = false) = when {
  */
 @Composable
 fun TvButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean? = null, focusKey: String? = null) {
-    FocusBox(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(4.dp), focusKey = focusKey) { focused ->
+    // botões em pílula, como no celular: vidro escuro com borda fina; com o foco, pílula branca
+    FocusBox(
+        onClick = onClick, modifier = modifier.border(1.dp, W4.BorderStrong, W4.Pill), shape = W4.Pill,
+        background = W4.Glass, focusKey = focusKey,
+    ) { focused ->
         if (selected == null) {
             Text(
                 text,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 11.dp),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = textOn(focused),
@@ -230,12 +250,12 @@ fun TvButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
                     maxLines = 1,
                     color = when {
                         focused -> Palette.OnFocus
-                        selected -> Palette.Brand
+                        selected -> Palette.Text
                         else -> Palette.TextDim
                     },
                 )
                 Spacer(Modifier.height(2.dp))
-                Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected && !focused) Palette.Brand else Color.Transparent))
+                Box(Modifier.fillMaxWidth().height(3.dp).clip(W4.Pill).background(if (selected && !focused) W4.Action else Color.Transparent))
             }
         }
     }
@@ -244,7 +264,7 @@ fun TvButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
 /** Liga/desliga em forma de linha de ajuste. */
 @Composable
 fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onToggle: () -> Unit) {
-    FocusBox(onClick = onToggle, modifier = Modifier.fillMaxWidth(), focusScale = 1.01f, background = Color.Transparent) { focused ->
+    FocusBox(onClick = onToggle, modifier = Modifier.fillMaxWidth(), focusScale = 1.01f, background = Color.Transparent, shape = W4.RadiusMd) { focused ->
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 17.sp, color = textOn(focused))
@@ -275,7 +295,7 @@ private fun Switch(checked: Boolean, focused: Boolean) {
 
 @Composable
 fun Logo(url: String?, modifier: Modifier = Modifier, fallback: String = "", crop: Boolean = false, onError: (() -> Unit)? = null) {
-    Box(modifier.background(Color(0xFF1B1B1B)), contentAlignment = Alignment.Center) {
+    Box(modifier.background(W4.SurfaceRaised), contentAlignment = Alignment.Center) {
         Text(
             initials(fallback),
             color = Palette.TextFaint,
@@ -335,7 +355,7 @@ private fun initials(s: String): String =
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
     Row(modifier.padding(start = 48.dp, end = 48.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-        Text(text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+        Text(text, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
         if (trailing != null) {
             Spacer(Modifier.width(10.dp))
             Text(trailing, fontSize = 15.sp, color = Palette.TextFaint)
@@ -391,7 +411,7 @@ fun PosterCard(
     Column {
         FocusBox(
             onClick = onClick, onLongClick = onLongClick, onFocused = onFocused,
-            frame = true, focusScale = 1.1f,
+            frame = true, focusScale = 1.08f, shape = W4.RadiusMd,
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).then(if (requester != null) Modifier.focusRequester(requester) else Modifier),
             focusKey = "p:$key",
         ) {
@@ -420,7 +440,7 @@ fun PosterCard(
 fun ChannelCard(title: String, logo: String?, subtitle: String?, onFocused: (() -> Unit)? = null, key: String = title, requester: FocusRequester? = null, onClick: () -> Unit) {
     Column {
         FocusBox(
-            onClick = onClick, onFocused = onFocused, frame = true, focusScale = 1.06f,
+            onClick = onClick, onFocused = onFocused, frame = true, focusScale = 1.06f, shape = W4.RadiusMd, background = W4.SurfaceRaised,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(if (requester != null) Modifier.focusRequester(requester) else Modifier),
             focusKey = "c:$key",
         ) {
@@ -434,7 +454,7 @@ fun ChannelCard(title: String, logo: String?, subtitle: String?, onFocused: (() 
 /** Cartão "Ver tudo" no fim de uma fileira. */
 @Composable
 fun SeeAllCard(count: Int, aspect: Float, onClick: () -> Unit) {
-    FocusBox(onClick = onClick, frame = true, focusScale = 1.07f, modifier = Modifier.fillMaxWidth().aspectRatio(aspect), background = Palette.Surface) {
+    FocusBox(onClick = onClick, frame = true, focusScale = 1.07f, modifier = Modifier.fillMaxWidth().aspectRatio(aspect).border(1.dp, W4.Border, W4.RadiusMd), background = W4.Surface, shape = W4.RadiusMd) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Ver tudo", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
             Text("$count", fontSize = 14.sp, color = Palette.TextDim)
@@ -444,7 +464,7 @@ fun SeeAllCard(count: Int, aspect: Float, onClick: () -> Unit) {
 
 @Composable
 fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
+    Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x40FFFFFF))) {
         Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(Palette.Brand))
     }
 }
@@ -540,9 +560,9 @@ fun GroupColumn(
             val isSel = selected == g
             FocusBox(
                 onClick = { onSelect(g) }, selected = isSel, modifier = Modifier.fillMaxWidth(),
-                focusScale = 1.0f, background = Color.Transparent, shape = RoundedCornerShape(4.dp),
+                focusScale = 1.0f, background = Color.Transparent, shape = W4.Pill,
             ) { focused ->
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         g ?: "Todos",
                         modifier = Modifier.weight(1f),
@@ -621,7 +641,7 @@ fun Skeleton(modifier: Modifier = Modifier) {
         androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
         label = "alpha",
     )
-    Box(modifier.clip(RoundedCornerShape(6.dp)).background(Palette.SurfaceHigh.copy(alpha = a)))
+    Box(modifier.clip(W4.RadiusMd).background(Palette.SurfaceHigh.copy(alpha = a)))
 }
 
 /** QR Code desenhado com ZXing. */
