@@ -1,5 +1,6 @@
 package dev.guisousa.minhatv.player
 
+import dev.guisousa.minhatv.ui.Lucide
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -1193,37 +1194,49 @@ class PlayerActivity : ComponentActivity() {
 
     private fun setupControls() {
         val c = controls
-        val left = mutableListOf<View>()
+        // meio da tela (igual ao celular): no ao vivo, canal anterior/próximo; no filme/episódio, -10 s · play · +10 s
+        val middle = mutableListOf<View>()
         if (isLive) {
-            left += c.iconButton(IconDrawable.Kind.PREV, "Canal anterior") { play(index - 1) }
-            left += c.iconButton(IconDrawable.Kind.NEXT, "Próximo canal") { play(index + 1) }
-            left += c.textButton("Canais") { channelsPanel() }
+            middle += c.roundButton(Lucide.SkipBack, "Canal anterior") { play(index - 1) }
+            middle += c.roundButton(Lucide.SkipForward, "Próximo canal") { play(index + 1) }
             btnPlay = null
         } else {
-            left += c.iconButton(IconDrawable.Kind.BACK10, "Voltar 10 segundos") { seekBy(-10_000) }
-            btnPlay = c.iconButton(IconDrawable.Kind.PAUSE, "Pausar") { togglePlay() }.also { left += it }
-            left += c.iconButton(IconDrawable.Kind.FWD10, "Avançar 10 segundos") { seekBy(10_000) }
+            middle += c.skipButton(back = true, "Voltar 10 segundos") { seekBy(-10_000) }
+            btnPlay = c.playButton { togglePlay() }.also { middle += it }
+            middle += c.skipButton(back = false, "Avançar 10 segundos") { seekBy(10_000) }
         }
-        val right = mutableListOf<View>()
+        c.setCenter(middle)
+        // embaixo: as pílulas de vidro, na mesma ordem do celular
+        val left = mutableListOf<View>()
+        if (isLive) left += c.pill("Canais", Lucide.Tv) { channelsPanel() }
+        if (current.type == ContentType.SERIES && items.size > 1) left += c.pill("Episódios", Lucide.ListVideo) { episodesPanel() }
         // só aparecem quando há o que escolher (ver updateTrackButtons)
-        btnLegendas = c.textButton("Legendas") { pickTrack(C.TRACK_TYPE_TEXT) }.also { right += it }
-        btnAudio = c.textButton("Áudio") { pickTrack(C.TRACK_TYPE_AUDIO) }.also { right += it }
+        btnLegendas = c.pill("Legendas", Lucide.Captions) { pickTrack(C.TRACK_TYPE_TEXT) }.also { left += it }
+        btnAudio = c.pill("Áudio", Lucide.Volume2) { pickTrack(C.TRACK_TYPE_AUDIO) }.also { left += it }
         updateTrackButtons()
         // "Versão" só aparece quando o título tem Dublado e Legendado (ver updateButtons)
-        btnVersion = if (isLive) null else c.textButton("Versão") { versionPanel() }.also { right += it }
-        btnSource = c.textButton("Fonte") { sourceDialog() }.also { right += it }
-        right += c.textButton("Tela") { resizePanel() }
-        if (!isLive) right += c.textButton("Velocidade") { speedDialog() }
-        if (current.type == ContentType.SERIES && items.size > 1) right.add(0, c.textButton("Episódios") { episodesPanel() })
-        btnFav = c.textButton("Minha lista") {
+        btnVersion = if (isLive) null else c.pill("Versão", Lucide.Languages) { versionPanel() }.also { left += it }
+        btnSource = c.pill("Fonte", Lucide.MonitorPlay) { sourceDialog() }.also { left += it }
+        left += c.pill("Tela", Lucide.Maximize) { resizePanel() }
+        if (!isLive) left += c.pill("Velocidade", Lucide.Gauge) { speedDialog() }
+        btnFav = c.pill("Minha lista", Lucide.Plus) {
             val added = Repository.toggleFavorite(current.url)
             notice(if (added) "Adicionado à Minha lista" else "Removido da Minha lista")
             updateButtons()
-        }.also { right += it }
+        }.also { left += it }
+        // série: episódio anterior e "Próximo episódio" no canto direito, como no celular
+        val right = mutableListOf<View>()
+        if (!isLive && current.type == ContentType.SERIES) {
+            val prev = items.getOrNull(index - 1)
+            if (prev != null && prev.type == ContentType.SERIES && (current.seriesName == null || prev.seriesName == current.seriesName)) {
+                right += c.roundButton(Lucide.SkipBack, "Episódio anterior", size = 46, iconSize = 18) { play(index - 1) }
+            }
+            if (nextEpisodeIndex() != null) right += c.primaryPill("Próximo episódio", Lucide.SkipForward) { playNext(auto = false) }
+        }
         c.setButtons(left, right)
-        firstButton = btnPlay ?: left.firstOrNull()
+        firstButton = btnPlay ?: middle.firstOrNull()
         c.timeRow.visibility = if (isLive) View.GONE else View.VISIBLE
-        // filme/episódio: a barra de tempo recebe foco (▲ a partir dos botões)
+        // filme/episódio: a barra de tempo recebe foco (entre o meio e as pílulas)
         c.timeRow.isFocusable = !isLive
         c.seekLabel.visibility = if (isLive) View.GONE else View.INVISIBLE
         updateButtons()
@@ -1233,23 +1246,34 @@ class PlayerActivity : ComponentActivity() {
         val exo = player
         btnPlay?.let { b ->
             val playing = exo?.playWhenReady == true
-            val icon = IconDrawable(if (playing) IconDrawable.Kind.PAUSE else IconDrawable.Kind.PLAY, dp(20)).also { it.setBounds(0, 0, dp(20), dp(20)) }
-            b.setCompoundDrawables(icon, null, null, null)
+            controls.setIcon(b, controls.playIcon(playing))
             b.contentDescription = if (playing) "Pausar" else "Continuar"
         }
         btnVersion?.let { b ->
             val both = sources.map { Repository.versionOrDub(it) }.toSet().size > 1
             b.visibility = if (both) View.VISIBLE else View.GONE
-            if (both) b.text = "Versão · " + Repository.versionName(Repository.versionOrDub(playing ?: current))
+            // como no celular: a pílula mostra a versão de agora (Dublado / Legendado)
+            if (both) b.text = Repository.versionName(Repository.versionOrDub(playing ?: current))
         }
-        btnFav?.text = if (items.isNotEmpty() && Repository.isFavorite(current.url)) "Na Minha lista" else "+ Minha lista"
+        btnFav?.let { b ->
+            val fav = items.isNotEmpty() && Repository.isFavorite(current.url)
+            controls.setIcon(b, LucideDrawable(if (fav) Lucide.Check else Lucide.Plus, dp(17)))
+        }
         val e = items.getOrNull(index) ?: return
-        controls.kicker.text = if (isLive) "${index + 1}  ·  ${listName(e)}" else e.group
+        val ep = if (isLive) "" else epLabel(e)
+        controls.kicker.text = when {
+            isLive -> "${index + 1}  ·  ${listName(e)}"
+            ep.isNotEmpty() -> listOfNotNull(e.seriesName?.takeIf { it.isNotBlank() }, ep).joinToString("  ·  ")
+            else -> e.group
+        }
         controls.title.text = e.name
         val cur = if (isLive) Repository.epg.value.current(e, System.currentTimeMillis()) else null
         controls.epgLine.text = cur?.let { "Agora · ${it.title}  (${timeFmt.format(Date(it.start))} – ${timeFmt.format(Date(it.stop))})" } ?: ""
         controls.epgLine.visibility = if (cur != null) View.VISIBLE else View.GONE
     }
+
+    /** O botão do meio que recebe o foco ao subir: o play (filme/episódio) ou o primeiro (ao vivo). */
+    private fun centerFocus(): View? = btnPlay ?: controls.centerViews().firstOrNull()
 
     private fun updateTime() {
         val exo = player ?: return
@@ -1492,20 +1516,41 @@ class PlayerActivity : ComponentActivity() {
                         if (down && event.repeatCount == 0) { if (seekTarget >= 0) commitSeekTarget() else togglePlay() }
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (down) { commitSeekTarget(); firstButton?.requestFocus() }
+                    // ▲ sobe para o play do meio, ▼ desce para as pílulas
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (down) { commitSeekTarget(); centerFocus()?.requestFocus() }
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_UP -> return true
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (down) { commitSeekTarget(); controls.bottomViews().firstOrNull()?.requestFocus() }
+                        return true
+                    }
                 }
                 return super.dispatchKeyEvent(event)
             }
-            // nos botões: ▲ sobe para a barra de tempo (filme/episódio); ▼ não faz nada
-            if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                if (down && !isLive && controls.timeRow.visibility == View.VISIBLE) controls.timeRow.requestFocus()
+            // três andares: meio (play) → barra de tempo → pílulas. ◀▶ andam só dentro do andar.
+            val focused = currentFocus
+            val floor = controls.floorOf(focused)
+            val timeBar = !isLive && controls.timeRow.visibility == View.VISIBLE
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (floor >= 0 && focused != null) {
+                    if (down) controls.moveInFloor(focused, if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (down && floor == 2) { if (timeBar) controls.timeRow.requestFocus() else centerFocus()?.requestFocus() }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (down && floor == 0) { if (timeBar) controls.timeRow.requestFocus() else controls.bottomViews().firstOrNull()?.requestFocus() }
+                    return true
+                }
+            }
+            // o foco se perdeu (nenhum botão em foco): ◀▶ voltam para o play
+            if (floor < 0 && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                if (down) centerFocus()?.requestFocus()
                 return true
             }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
             return super.dispatchKeyEvent(event)
         }
 
