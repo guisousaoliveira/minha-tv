@@ -288,7 +288,25 @@ class PlayerController(
         }
         p.submit { p.media().play(playUrl, *opts.toTypedArray()) }
         attempt = scope.launch {
-            delay(if (live) 12_000 else 25_000)
+            val limite = if (live) 12_000 else 25_000
+            var passou = 0
+            var somSemImagem = 0
+            var empurroes = 0
+            while (passou < limite) {
+                delay(1_000); passou += 1_000
+                if (currentUrl != myUrl || gotFrame) return@launch
+                // Filme/episódio às vezes começa só com o som e a tela preta (o VLC fica esperando um quadro-chave
+                // do vídeo, comum ao retomar do meio). Se o som já anda há 4s sem imagem, pula para o mesmo ponto:
+                // isso faz o VLC recomeçar o vídeo do quadro-chave mais próximo em vez de esperar o próximo.
+                if (!live && playing && !pausadoPeloUsuario && time > 0) somSemImagem += 1_000 else somSemImagem = 0
+                if (somSemImagem >= 4_000 && empurroes < 3) {
+                    empurroes++
+                    somSemImagem = 0
+                    val t = time
+                    Log.w("som sem imagem há 4s em ${item?.name}: reposicionando em ${t / 1000}s (tentativa $empurroes)")
+                    p.submit { runCatching { p.controls().setTime(t) } }
+                }
+            }
             if (currentUrl == myUrl && !gotFrame) onError("sem imagem depois do tempo limite")
         }
     }
