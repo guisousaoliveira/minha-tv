@@ -607,6 +607,8 @@ object Repository {
         val list = (listOf(t) + recentSearches().filterNot { it.equals(t, ignoreCase = true) }).take(8)
         prefs.edit().putString(SEARCH_KEY, list.joinToString("\n")).apply()
     }
+    // A Busca nova tem um "Limpar" nas recentes, como no celular.
+    fun clearRecentSearches() { prefs.edit().remove(SEARCH_KEY).apply() }
 
     // ---------- Minha lista ----------
 
