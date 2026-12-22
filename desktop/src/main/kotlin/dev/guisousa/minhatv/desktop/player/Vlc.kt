@@ -44,9 +44,16 @@ object Vlc {
             // Filme com áudio Dolby (AC3/E-AC3/DTS): sem isto o VLC manda o som "cru" para a saída (passthrough) e
             // monitor/TV no HDMI que diz aceitar mas não decodifica fica mudo. Assim o VLC sempre decodifica.
             val semPassthrough = arrayOf("--mmdevice-passthrough=0", "--no-spdif")
-            runCatching { MediaPlayerFactory(*base, *semPassthrough) }
+            // Sem o índice (plugins.dat) o VLC carrega as 300 DLLs uma a uma toda vez que o app abre. Na primeira
+            // abertura de cada versão instalada ele grava o índice; a data igual à da DLL diz de qual versão ele é.
+            val dll = res?.let { File(it, "libvlc.dll") }?.takeIf { it.exists() }
+            val indice = res?.let { File(it, "plugins/plugins.dat") }
+            val refazer = dll != null && indice != null && indice.lastModified() != dll.lastModified()
+            val extra = if (refazer) arrayOf("--reset-plugins-cache") else emptyArray()
+            runCatching { MediaPlayerFactory(*base, *semPassthrough, *extra) }
                 .onFailure { Log.w("VLC não aceitou as opções de áudio; abrindo sem elas", it) }
                 .getOrElse { MediaPlayerFactory(*base) }
+                .also { if (refazer && indice!!.exists()) indice.setLastModified(dll!!.lastModified()) }
                 .also { Log.i("libVLC ${it.application().version()}") }
         } catch (t: Throwable) {
             Log.e("não consegui carregar o VLC", t)
