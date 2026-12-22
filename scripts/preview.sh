@@ -59,7 +59,12 @@ shot ao-vivo-canal
 for i in 1 2 3 4 5 6; do key KEYCODE_DPAD_UP; done
 key KEYCODE_DPAD_RIGHT
 shot eventos 12
-key KEYCODE_DPAD_DOWN KEYCODE_DPAD_UP KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+# com jogo hoje o ▼ cai no jogo e o ▲ volta ao filtro; sem jogo ele já cai no filtro (o ▲ subiria para o menu)
+adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -q "Nenhum jogo importante hoje" && sem_jogo=1 || sem_jogo=0
+echo "sem jogo hoje: $sem_jogo"
+key KEYCODE_DPAD_DOWN
+[ "$sem_jogo" = 1 ] || key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
 shot eventos-proximos 8
 key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
 shot eventos-jogo 4
