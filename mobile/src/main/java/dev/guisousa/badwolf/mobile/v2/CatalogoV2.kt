@@ -1,5 +1,7 @@
 package dev.guisousa.badwolf.mobile.v2
 
+import androidx.compose.runtime.collectAsState
+import dev.guisousa.badwolf.mobile.data.LocalStore
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -209,7 +211,8 @@ fun CatalogoV2(nav: Nav, serie: Boolean, onSearch: () -> Unit, onConta: () -> Un
     val opacidadeTopo by remember {
         derivedStateOf { if (lista.firstVisibleItemIndex > 0) 1f else (lista.firstVisibleItemScrollOffset / 400f).coerceIn(0f, 1f) }
     }
-    val continuar = remember(serie) {
+    val versao by LocalStore.recentsVersion.collectAsState()
+    val continuar = remember(serie, versao) {
         Repository.continueWatching().filter { (it.type == ContentType.SERIES) == serie }.take(20)
     }
     val grade = genero?.let { g -> remember(serie, g, ordem) { Grade(caminhoGrade(serie, g, ordem)) } }

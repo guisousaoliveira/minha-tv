@@ -1,5 +1,12 @@
 package dev.guisousa.minhatv.data
 
+import dev.guisousa.minhatv.core.CanalDoJogo
+import dev.guisousa.minhatv.core.Emissora
+import dev.guisousa.minhatv.core.Eventos
+import dev.guisousa.minhatv.core.GuiaPrograma
+import dev.guisousa.minhatv.core.Jogo
+import dev.guisousa.minhatv.core.OndeAssistir
+import dev.guisousa.minhatv.core.Transmissao
 import dev.guisousa.minhatv.core.FenixAddon
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -73,6 +80,9 @@ object Repository {
         val catSerie: Map<String, String>,
         val todosFilmes: List<CardFilme>,
         val todasSeries: List<CardSerie>,
+        /** Canais que passam esporte e quem transmite cada jogo (aba Eventos). */
+        val esporte: List<Canal>,
+        val transmissoes: List<Transmissao>,
         /** Nome da lista pronta do ao vivo ("Principais"), se o catálogo tiver uma. */
         val principais: String?,
     )
@@ -128,6 +138,8 @@ object Repository {
             catSerie = cats.series.associate { nomeCurto(it.nome) to it.id },
             todosFilmes = todosFilmes,
             todasSeries = todasSeries,
+            esporte = Eventos.canaisDeEsporte(cats.canais, canais),
+            transmissoes = catalogo.transmissoes().orEmpty(),
             principais = catsCanais.firstOrNull { it.ids != null && canaisPorCat[it.id].orEmpty().isNotEmpty() }?.let { nomeCurto(it.nome) },
         )
         dados = d
@@ -208,6 +220,15 @@ object Repository {
             val h = url.hashCode()
             prefs.edit().putLong("resume_$h", posicaoMs).putLong("dur_$h", duracaoMs).putLong("resume_t_$h", emMs).apply()
         }
+        override fun removerOnde(url: String) {
+            val h = url.hashCode()
+            synchronized(recentLock) {
+                val fica = readRecent("v2_recent_vod").filterNot { it.url == url }
+                prefs.edit().remove("resume_$h").remove("dur_$h").remove("resume_t_$h")
+                    .putString("v2_recent_vod", json.encodeToString(ListSerializer(Entry.serializer()), fica)).apply()
+            }
+        }
+        override fun visto(url: String) = isWatched(url)
         override fun favoritos(): Set<String> = _favorites.value
         override fun aplicarFavorito(url: String, ligado: Boolean) {
             val now = _favorites.value.toMutableSet()
@@ -306,6 +327,26 @@ object Repository {
     private const val C = "v2:c:"
     private const val F = "v2:f:"
     private const val E = "v2:e:"
+
+    // ---------- Eventos ----------
+
+    /** Quem transmite oficialmente cada jogo (id do jogo -> emissoras), para as linhas da lista. */
+    suspend fun emissoras(jogos: Collection<Jogo>): Map<String, List<Emissora>> = withContext(Dispatchers.Default) {
+        val lista = dados?.transmissoes ?: return@withContext emptyMap()
+        jogos.associate { it.id to Eventos.oficiais(it, lista) }
+    }
+
+    /** Canais que passam o jogo, achados no guia ou pela emissora oficial. */
+    suspend fun ondeAssistir(jogo: Jogo): OndeAssistir? = withContext(Dispatchers.Default) {
+        val d = dados ?: return@withContext null
+        val guia = _epg.value.programmes
+        Eventos.onde(jogo, d.esporte, d.canais, d.transmissoes, { c ->
+            guia[c.id.toString()].orEmpty().map { GuiaPrograma(it.start, it.stop, it.title, it.desc) }
+        })
+    }
+
+    /** As opções de um canal (FHD, HD...) prontas para o player, a melhor primeiro. */
+    fun opcoesDoCanal(c: CanalDoJogo): List<Entry> = dados?.let { d -> c.opcoes.map { canalEntry(d, it) } }.orEmpty()
 
     private fun canalEntry(d: Dados, c: Canal) = Entry(
         name = c.n, url = C + c.id, group = d.nomeCat[c.c] ?: "", logo = c.l, tvgId = c.id.toString(),
@@ -716,6 +757,7 @@ object Repository {
             prefs.edit().putLong(key, position).putLong("dur_" + url.hashCode(), duration).putLong("resume_t_" + url.hashCode(), System.currentTimeMillis()).apply()
             Nuvem.onde(url, position, duration)
         } else if (nearEnd && position > 60_000) {
+            if (prefs.contains(key)) Nuvem.terminou(url, duration)
             prefs.edit().remove(key).remove("dur_" + url.hashCode()).apply()
         }
     }
@@ -821,6 +863,9 @@ object Repository {
 
     /** Filmes/episódios começados e não terminados. */
     fun continueWatching(): List<Entry> = readRecent("v2_recent_vod").filter { getResume(it.url) > 0 }
+        // um card por série, do último assistido para o mais antigo, como no site e no celular
+        .sortedByDescending { prefs.getLong("resume_t_" + it.url.hashCode(), 0) }
+        .distinctBy { it.url.split(':').take(3).joinToString(":") }
 
     /** Último canal assistido + a categoria dele (para trocar de canal com ▲▼). */
     suspend fun lastChannelQueue(): Pair<List<Entry>, Int>? {

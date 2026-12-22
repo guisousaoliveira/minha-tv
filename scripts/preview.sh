@@ -55,6 +55,15 @@ shot ao-vivo-categoria
 key KEYCODE_DPAD_RIGHT
 shot ao-vivo-canal
 
+# Eventos (jogos de futebol): hoje e próximos
+for i in 1 2 3 4 5 6; do key KEYCODE_DPAD_UP; done
+key KEYCODE_DPAD_RIGHT
+shot eventos 12
+key KEYCODE_DPAD_DOWN KEYCODE_DPAD_UP KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+shot eventos-proximos 8
+key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+shot eventos-jogo 4
+
 # Ajustes
 for i in 1 2 3 4 5 6; do key KEYCODE_DPAD_UP; done
 key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT

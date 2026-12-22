@@ -3,6 +3,13 @@
 // fica na UserLibrary e os ajustes em Settings. A parte do catálogo é a mesma.
 package dev.guisousa.minhatv.data
 
+import dev.guisousa.minhatv.core.CanalDoJogo
+import dev.guisousa.minhatv.core.Emissora
+import dev.guisousa.minhatv.core.Eventos
+import dev.guisousa.minhatv.core.GuiaPrograma
+import dev.guisousa.minhatv.core.Jogo
+import dev.guisousa.minhatv.core.OndeAssistir
+import dev.guisousa.minhatv.core.Transmissao
 import dev.guisousa.minhatv.core.FenixAddon
 import dev.guisousa.minhatv.core.TmdbCore
 import kotlinx.coroutines.async
@@ -68,6 +75,9 @@ object Repository {
         val catSerie: Map<String, String>,
         val todosFilmes: List<CardFilme>,
         val todasSeries: List<CardSerie>,
+        /** Canais que passam esporte e quem transmite cada jogo (aba Eventos). */
+        val esporte: List<Canal>,
+        val transmissoes: List<Transmissao>,
     )
 
     @Volatile private var dados: Dados? = null
@@ -83,9 +93,12 @@ object Repository {
         val nomeCat = HashMap<String, String>()
         (cats.canais + cats.filmes + cats.series).forEach { nomeCat[it.id] = nomeCurto(it.nome) }
         val filmesPorCat = LinkedHashMap<String, List<CardFilme>>()
-        cats.filmes.forEach { c -> filmesPorCat[c.id] = catalogo.filmes(c.id).orEmpty() }
+        // o mesmo título aparece em várias categorias (em média 2): guarda um objeto só por id (menos memória)
+        val umFilme = HashMap<Long, CardFilme>()
+        cats.filmes.forEach { c -> filmesPorCat[c.id] = catalogo.filmes(c.id).orEmpty().map { umFilme.getOrPut(it.id) { it } } }
         val seriesPorCat = LinkedHashMap<String, List<CardSerie>>()
-        cats.series.forEach { c -> seriesPorCat[c.id] = catalogo.series(c.id).orEmpty() }
+        val umaSerie = HashMap<Long, CardSerie>()
+        cats.series.forEach { c -> seriesPorCat[c.id] = catalogo.series(c.id).orEmpty().map { umaSerie.getOrPut(it.id) { it } } }
         // categoria de cada título: a primeira de gênero/serviço (Lançamentos e Em Alta por último)
         val filmePorId = HashMap<Long, Pair<CardFilme, String>>()
         (cats.filmes.drop(1) + cats.filmes.take(1)).forEach { c -> filmesPorCat[c.id]?.forEach { filmePorId.putIfAbsent(it.id, it to c.id) } }
@@ -116,6 +129,8 @@ object Repository {
             catSerie = cats.series.associate { nomeCurto(it.nome) to it.id },
             todosFilmes = todosFilmes,
             todasSeries = todasSeries,
+            esporte = Eventos.canaisDeEsporte(cats.canais, canais),
+            transmissoes = catalogo.transmissoes().orEmpty(),
         )
         dados = d
         searchIndex = null
@@ -206,6 +221,9 @@ object Repository {
         override fun onde(url: String) = UserLibrary.state.value.progresso[url]?.let { Triple(it.pos, it.dur, it.em) }
         override fun aplicarOnde(url: String, posicaoMs: Long, duracaoMs: Long, emMs: Long) =
             UserLibrary.daConta { u -> u.copy(progresso = u.progresso + (url to Progresso(posicaoMs, duracaoMs, emMs))) }
+        override fun removerOnde(url: String) =
+            UserLibrary.daConta { u -> u.copy(progresso = u.progresso - url, recentesVod = u.recentesVod.filterNot { it.url == url }) }
+        override fun visto(url: String) = UserLibrary.assistido(url)
         override fun favoritos(): Set<String> = UserLibrary.state.value.minhaLista.toSet()
         override fun aplicarFavorito(url: String, ligado: Boolean) = UserLibrary.daConta { u ->
             when {
@@ -247,7 +265,10 @@ object Repository {
             UserLibrary.mudancas.collect { m ->
                 when (m) {
                     is UserLibrary.Mudanca.Lista -> Nuvem.favorito(m.key, m.naLista)
-                    is UserLibrary.Mudanca.Assistido -> Nuvem.visto(m.key, m.visto)
+                    is UserLibrary.Mudanca.Assistido -> {
+                        Nuvem.visto(m.key, m.visto)
+                        if (m.visto && m.dur > 0) Nuvem.terminou(m.key, m.dur)
+                    }
                     is UserLibrary.Mudanca.Posicao -> m.p?.let { Nuvem.onde(m.key, it.pos, it.dur) }
                 }
             }
@@ -269,6 +290,26 @@ object Repository {
     private const val E = "v2:e:"
 
     fun isLive(e: Entry) = e.url.startsWith(C)
+
+    // ---------- Eventos ----------
+
+    /** Quem transmite oficialmente cada jogo (id do jogo -> emissoras), para as linhas da lista. */
+    suspend fun emissoras(jogos: Collection<Jogo>): Map<String, List<Emissora>> = withContext(Dispatchers.Default) {
+        val lista = dados?.transmissoes ?: return@withContext emptyMap()
+        jogos.associate { it.id to Eventos.oficiais(it, lista) }
+    }
+
+    /** Canais que passam o jogo, achados no guia ou pela emissora oficial. */
+    suspend fun ondeAssistir(jogo: Jogo): OndeAssistir? = withContext(Dispatchers.Default) {
+        val d = dados ?: return@withContext null
+        val guia = _epg.value.programmes
+        Eventos.onde(jogo, d.esporte, d.canais, d.transmissoes, { c ->
+            guia[c.id.toString()].orEmpty().map { GuiaPrograma(it.start, it.stop, it.title, it.desc) }
+        })
+    }
+
+    /** As opções de um canal (FHD, HD...) prontas para o player, a melhor primeiro. */
+    fun opcoesDoCanal(c: CanalDoJogo): List<Entry> = dados?.let { d -> c.opcoes.map { canalEntry(d, it) } }.orEmpty()
 
     private fun canalEntry(d: Dados, c: Canal) = Entry(
         name = c.n, url = C + c.id, group = d.nomeCat[c.c] ?: "", logo = c.l, tvgId = c.id.toString(),
@@ -664,6 +705,28 @@ object Repository {
     fun continueWatching(): List<Entry> {
         val u = UserLibrary.state.value
         // uma capa por série: sem isso cada episódio começado aparecia repetido (recentesVod já vem do mais recente)
-        return u.recentesVod.filter { (u.progresso[it.url]?.pos ?: 0L) > 0L }.distinctBy { it.seriesName ?: it.url }
+        // (a ordem vem de quando foi visto: o que a conta trouxe de outro aparelho entrava sempre na frente)
+        return u.recentesVod.filter { (u.progresso[it.url]?.pos ?: 0L) > 0L }
+            .sortedByDescending { u.progresso[it.url]?.em ?: 0L }.distinctBy { serieDe(it.url) }
+    }
+
+    /** "v2:e:45:1:3" -> "v2:e:45"; filme fica igual. */
+    private fun serieDe(url: String) = if (url.startsWith("http")) url else url.split(':').take(3).joinToString(":")
+
+    /** O "x" do card: tira o filme ou a série inteira do Continue Assistindo, aqui e na conta (como no site). */
+    fun removerDoContinuar(e: Entry) {
+        val titulo = serieDe(e.url)
+        Nuvem.removerProgresso(e.url)
+        UserLibrary.removerDoContinuar { serieDe(it) == titulo }
+    }
+
+    /** Imagem deitada (backdrop) do título, para o card do Continue Assistindo; sem ela, a capa. */
+    fun imagemDeitada(e: Entry): String? {
+        val d = dados ?: return e.logo
+        return when {
+            e.url.startsWith(F) -> idOf(e.url, F)?.let { d.filmePorId[it]?.first }?.b
+            e.url.startsWith(E) -> idOf(e.url, E)?.let { d.seriePorId[it]?.first }?.b
+            else -> null
+        }.let { fundoUrl(it) }?.replace("/w1280/", "/w780/") ?: e.logo
     }
 }

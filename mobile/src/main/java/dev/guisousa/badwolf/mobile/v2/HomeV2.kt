@@ -1,5 +1,7 @@
 package dev.guisousa.badwolf.mobile.v2
 
+import dev.guisousa.badwolf.mobile.data.ContentType
+import dev.guisousa.badwolf.mobile.data.LocalStore
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
@@ -122,7 +124,9 @@ fun HomeV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
     }
     val lista = rememberLazyListState()
     val opacidadeTopo by remember { derivedStateOf { if (lista.firstVisibleItemIndex > 0) 1f else (lista.firstVisibleItemScrollOffset / 400f).coerceIn(0f, 1f) } }
-    val continuar = remember { Repository.continueWatching().take(20) }
+    // refaz a fileira ao voltar do player, ao tirar um título e quando a conta traz algo de outro aparelho
+    val versao by LocalStore.recentsVersion.collectAsState()
+    val continuar = remember(versao) { Repository.continueWatching().take(20) }
 
     Box(Modifier.fillMaxSize().background(W4.Bg)) {
         LazyColumn(state = lista, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -464,25 +468,55 @@ private fun Top10Card(numero: Int, it: TmdbCore.Item, onClick: () -> Unit) {
     }
 }
 
+/** "T1 : E3" ou "Filme", a linha de baixo do card do site. */
+private fun episodioDe(e: Entry): String {
+    val p = e.url.split(':')
+    val t = e.season ?: p.getOrNull(3)?.toIntOrNull()
+    val ep = e.episode ?: p.getOrNull(4)?.toIntOrNull()
+    return if (e.type == ContentType.SERIES && t != null && ep != null) "T$t : E$ep" else if (e.type == ContentType.SERIES) "Série" else "Filme"
+}
+
+/** Continue Assistindo igual ao do site: imagem deitada, play no meio, "x" para tirar e o episódio embaixo. */
 @Composable
 internal fun ContinuarAssistindo(itens: List<Entry>, titulo: String = "Continue Assistindo") {
     val context = LocalContext.current
     TituloSecao(titulo)
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(itens, key = { _, e -> e.url }) { i, e ->
-            val pos = Repository.getResume(e.url)
-            val dur = Repository.getDuration(e.url)
-            Column(Modifier.width(112.dp).clickable { PlaybackQueue.start(context, itens, i) }) {
-                Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface)) {
-                    AsyncImage(e.logo, e.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    if (dur > 0) {
+            Column(
+                Modifier.animateItem().width(240.dp).clip(W4.RadiusMd).background(W4.Surface)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), W4.RadiusMd)
+                    .clickable { PlaybackQueue.start(context, itens, i) },
+            ) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                    AsyncImage(Repository.imagemDeitada(e), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to W4.Bg.copy(alpha = 0.15f), 1f to W4.Bg.copy(alpha = 0.7f))))
+                    Box(
+                        Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))
+                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { LucideIcon(Lucide.Play, W4.Text, size = 20.dp, preenchido = true) }
+                    // o alvo do dedo (44dp) é maior que o botão desenhado, para não abrir o filme sem querer
+                    Box(
+                        Modifier.align(Alignment.TopEnd).size(44.dp).clickable { Repository.removerDoContinuar(e) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).background(W4.Glass).border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { LucideIcon(Lucide.X, W4.Text, size = 14.dp, traco = 3f, descricao = "Tirar do Continue Assistindo") }
+                    }
+                    Repository.progress(e.url)?.let { frac ->
                         // a linha fina de progresso é um dos 2 lugares do cyan
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f)))
-                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((pos.toFloat() / dur).coerceIn(0f, 1f)).height(3.dp).background(W4.Brand))
+                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(frac.coerceIn(0f, 1f)).height(3.dp).background(W4.Brand))
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(e.seriesName ?: e.name, color = W4.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.padding(12.dp)) {
+                    Text(e.seriesName ?: e.name, color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(2.dp))
+                    Text(episodioDe(e), color = W4.TextMuted, fontSize = 12.sp, maxLines = 1)
+                }
             }
         }
     }

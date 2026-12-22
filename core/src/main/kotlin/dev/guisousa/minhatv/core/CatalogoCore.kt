@@ -31,7 +31,11 @@ import java.util.concurrent.TimeUnit
 class Fonte(val u: String, val q: String? = null, val h: Map<String, String>? = null)
 
 @Serializable
-class Canal(val id: Long, val n: String, val c: String = "", val l: String? = null, val e: String? = null, val f: List<Fonte> = emptyList())
+class Canal(
+    val id: Long, val n: String, val c: String = "", val l: String? = null, val e: String? = null, val f: List<Fonte> = emptyList(),
+    /** Nome sem a qualidade ("Globo SP" para "Globo SP FHD"). */
+    val b: String? = null,
+)
 
 @Serializable
 class CardFilme(
@@ -118,7 +122,7 @@ open class CatalogoBase(
         fun fichaParte(serie: Boolean, id: Long, n: Int): String =
             "fichas/" + (if (serie) "s_" else "f_") + String.format(Locale.ROOT, "%03d", Math.floorMod(id, n.toLong()))
 
-        private val PARTES_DO_APP = setOf("categorias", "canais", "inicio", "guia", "guia_principais", "apelidos", "tmdb")
+        private val PARTES_DO_APP = setOf("categorias", "canais", "inicio", "guia", "guia_principais", "apelidos", "tmdb", "transmissoes")
         fun usada(parte: String) = parte in PARTES_DO_APP || parte.startsWith("filmes/") || parte.startsWith("series/")
 
         fun episodios(f: Ficha): List<Episodio> = f.eps.orEmpty().mapNotNull { a ->
@@ -249,6 +253,7 @@ open class CatalogoBase(
     fun filmes(cat: String) = read("filmes/$cat", ListSerializer(CardFilme.serializer()))
     fun series(cat: String) = read("series/$cat", ListSerializer(CardSerie.serializer()))
     fun inicio() = read("inicio", ListSerializer(Linha.serializer()))
+    fun transmissoes() = read("transmissoes", ListSerializer(Transmissao.serializer()))
     fun apelidos() = read("apelidos", Apelidos.serializer())
     fun tmdbIds() = read("tmdb", TmdbIds.serializer())
 

@@ -1,5 +1,6 @@
 package dev.guisousa.minhatv.desktop.v2
 
+import dev.guisousa.minhatv.data.ContentType
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -562,34 +563,66 @@ private fun Top10CardDesktop(numero: Int, it: TmdbCore.Item, onClick: () -> Unit
     }
 }
 
+/** "T1 : E3" ou "Filme", a linha de baixo do card do site. */
+private fun episodioDe(e: Entry): String {
+    val p = e.url.split(':')
+    val t = e.season ?: p.getOrNull(3)?.toIntOrNull()
+    val ep = e.episode ?: p.getOrNull(4)?.toIntOrNull()
+    return if (e.type == ContentType.SERIES && t != null && ep != null) "T$t : E$ep" else if (e.type == ContentType.SERIES) "Série" else "Filme"
+}
+
+/** Continue Assistindo igual ao do site: imagem deitada, play no meio, "x" para tirar e o episódio embaixo. */
 @Composable
 internal fun ContinuarDesktop(itens: List<Entry>, nav: Nav, titulo: String = "Continue Assistindo") {
     TituloSecaoDesktop(titulo)
-    LazyRow(
-        contentPadding = PaddingValues(start = MARGEM_ESQ, end = MARGEM_DIR),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    CarrosselDesktop(espaco = 16.dp) {
         itemsIndexed(itens, key = { _, e -> e.url }) { _, e ->
-            val frac = UserLibrary.fracao(e.url)
-            val hover = remember { MutableInteractionSource() }
-            val sob by hover.collectIsHoveredAsState()
-            Column(
-                Modifier.width(168.dp).hoverable(hover).pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(interactionSource = hover, indication = null) { nav.play(e) },
-            ) {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(W4.RadiusMd).background(W4.Surface)
-                        .border(1.dp, if (sob) Color.White.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.06f), W4.RadiusMd),
-                ) {
-                    AsyncImage(e.logo, e.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    if (frac != null) {
-                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f)))
-                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(frac.coerceIn(0f, 1f)).height(3.dp).background(W4.Brand))
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(e.seriesName ?: e.name, color = W4.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            CardContinuar(e, Modifier.animateItem(), onRemover = { Repository.removerDoContinuar(e) }) { nav.play(e) }
+        }
+    }
+}
+
+@Composable
+private fun CardContinuar(e: Entry, modifier: Modifier, onRemover: () -> Unit, onClick: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val sob by hover.collectIsHoveredAsState()
+    val escala by animateFloatAsState(if (sob) 1.03f else 1f, tween(220, easing = W4Ease), label = "cont_s")
+    Column(
+        // o respiro de cima e de baixo é para a escala do hover não ser cortada pela fileira
+        modifier.padding(vertical = 6.dp).width(300.dp).graphicsLayer { scaleX = escala; scaleY = escala }
+            .clip(W4.RadiusMd).background(W4.Surface)
+            .border(1.dp, Color.White.copy(alpha = if (sob) 0.25f else 0.08f), W4.RadiusMd)
+            .hoverable(hover).pointerHoverIcon(PointerIcon.Hand)
+            .clickable(interactionSource = hover, indication = null, onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            AsyncImage(Repository.imagemDeitada(e), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to W4.Bg.copy(alpha = 0.15f), 1f to W4.Bg.copy(alpha = 0.7f))))
+            Box(
+                Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape)
+                    .background(if (sob) Color.White else Color.White.copy(alpha = 0.2f))
+                    .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { LucideIcon(Lucide.Play, if (sob) W4.Bg else W4.Text, size = 20.dp, preenchido = true) }
+            val hoverX = remember { MutableInteractionSource() }
+            val sobX by hoverX.collectIsHoveredAsState()
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp).clip(CircleShape)
+                    .background(if (sobX) W4.Danger.copy(alpha = 0.8f) else W4.Glass)
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                    .hoverable(hoverX).pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(interactionSource = hoverX, indication = null, onClick = onRemover),
+                contentAlignment = Alignment.Center,
+            ) { LucideIcon(Lucide.X, W4.Text, size = 14.dp, traco = 3f, descricao = "Tirar do Continue Assistindo") }
+            UserLibrary.fracao(e.url)?.let { frac ->
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(frac.coerceIn(0f, 1f)).height(3.dp).background(W4.Brand))
             }
+        }
+        Column(Modifier.padding(12.dp)) {
+            Text(e.seriesName ?: e.name, color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(episodioDe(e), color = W4.TextMuted, fontSize = 12.sp, maxLines = 1)
         }
     }
 }

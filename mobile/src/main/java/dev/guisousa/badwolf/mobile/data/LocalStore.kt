@@ -135,6 +135,19 @@ object LocalStore {
         _recentsVersion.value++
     }
 
+    /** Tira do "Continuar assistindo": posição, duração e a lista dos abertos por último. */
+    fun removerDoContinuar(urls: Collection<String>) {
+        if (urls.isEmpty()) return
+        synchronized(recentLock) {
+            val fica = readRecent(RECENT_VOD).filterNot { it.url in urls }
+            edit("continuar") {
+                urls.forEach { u -> val h = u.hashCode(); remove("resume_$h").remove("dur_$h").remove("resume_t_$h") }
+                putString(RECENT_VOD, json.encodeToString(ListSerializer(Entry.serializer()), fica))
+            }
+        }
+        _recentsVersion.value++
+    }
+
     fun aplicarVisto(url: String) {
         val h = url.hashCode().toString()
         if (h in _watched.value) return
@@ -233,6 +246,7 @@ object LocalStore {
             e.remove(RECENT_LIVE).remove(RECENT_VOD).remove(WATCHED_KEY).apply()
         }
         _watched.value = emptySet()
+        Nuvem.historicoLimpo()
         _recentsVersion.value++
         _changes.tryEmit("history")
     }

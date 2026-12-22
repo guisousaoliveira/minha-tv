@@ -2,6 +2,13 @@
 // Adaptado: o que é do usuário foi para LocalStore.kt; sem limpeza de versões antigas.
 package dev.guisousa.badwolf.mobile.data
 
+import dev.guisousa.minhatv.core.CanalDoJogo
+import dev.guisousa.minhatv.core.Emissora
+import dev.guisousa.minhatv.core.Eventos
+import dev.guisousa.minhatv.core.GuiaPrograma
+import dev.guisousa.minhatv.core.Jogo
+import dev.guisousa.minhatv.core.OndeAssistir
+import dev.guisousa.minhatv.core.Transmissao
 import dev.guisousa.minhatv.core.FenixAddon
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -70,6 +77,9 @@ object Repository {
         val catSerie: Map<String, String>,
         val todosFilmes: List<CardFilme>,
         val todasSeries: List<CardSerie>,
+        /** Canais que passam esporte e quem transmite cada jogo (aba Eventos). */
+        val esporte: List<Canal>,
+        val transmissoes: List<Transmissao>,
     )
 
     @Volatile private var dados: Dados? = null
@@ -85,9 +95,12 @@ object Repository {
         val nomeCat = HashMap<String, String>()
         (cats.canais + cats.filmes + cats.series).forEach { nomeCat[it.id] = nomeCurto(it.nome) }
         val filmesPorCat = LinkedHashMap<String, List<CardFilme>>()
-        cats.filmes.forEach { c -> filmesPorCat[c.id] = catalogo.filmes(c.id).orEmpty() }
+        // o mesmo título aparece em várias categorias (em média 2): guarda um objeto só por id (menos memória)
+        val umFilme = HashMap<Long, CardFilme>()
+        cats.filmes.forEach { c -> filmesPorCat[c.id] = catalogo.filmes(c.id).orEmpty().map { umFilme.getOrPut(it.id) { it } } }
         val seriesPorCat = LinkedHashMap<String, List<CardSerie>>()
-        cats.series.forEach { c -> seriesPorCat[c.id] = catalogo.series(c.id).orEmpty() }
+        val umaSerie = HashMap<Long, CardSerie>()
+        cats.series.forEach { c -> seriesPorCat[c.id] = catalogo.series(c.id).orEmpty().map { umaSerie.getOrPut(it.id) { it } } }
         // categoria de cada título: a primeira de gênero/serviço (Lançamentos e Em Alta por último)
         val filmePorId = HashMap<Long, Pair<CardFilme, String>>()
         (cats.filmes.drop(1) + cats.filmes.take(1)).forEach { c -> filmesPorCat[c.id]?.forEach { filmePorId.putIfAbsent(it.id, it to c.id) } }
@@ -118,6 +131,8 @@ object Repository {
             catSerie = cats.series.associate { nomeCurto(it.nome) to it.id },
             todosFilmes = todosFilmes,
             todasSeries = todasSeries,
+            esporte = Eventos.canaisDeEsporte(cats.canais, canais),
+            transmissoes = catalogo.transmissoes().orEmpty(),
         )
         dados = d
         // código do TMDB <-> nosso id, para a sincronização com a conta
@@ -168,6 +183,8 @@ object Repository {
         }
         override fun onde(url: String) = LocalStore.ondeComHora(url)
         override fun aplicarOnde(url: String, posicaoMs: Long, duracaoMs: Long, emMs: Long) = LocalStore.aplicarOnde(url, posicaoMs, duracaoMs, emMs)
+        override fun removerOnde(url: String) = LocalStore.removerDoContinuar(listOf(url))
+        override fun visto(url: String) = LocalStore.isWatched(url)
         // a série vai para a nuvem como série; aqui fica guardada como um episódio dela (o 1º)
         override fun favoritos(): Set<String> = LocalStore.favorites.value.map { serieDaUrl(it) }.toSet()
         override fun aplicarFavorito(url: String, ligado: Boolean) {
@@ -245,6 +262,26 @@ object Repository {
     private const val C = "v2:c:"
     private const val F = "v2:f:"
     private const val E = "v2:e:"
+
+    // ---------- Eventos ----------
+
+    /** Quem transmite oficialmente cada jogo (id do jogo -> emissoras), para as linhas da lista. */
+    suspend fun emissoras(jogos: Collection<Jogo>): Map<String, List<Emissora>> = withContext(Dispatchers.Default) {
+        val lista = dados?.transmissoes ?: return@withContext emptyMap()
+        jogos.associate { it.id to Eventos.oficiais(it, lista) }
+    }
+
+    /** Canais que passam o jogo, achados no guia ou pela emissora oficial. */
+    suspend fun ondeAssistir(jogo: Jogo): OndeAssistir? = withContext(Dispatchers.Default) {
+        val d = dados ?: return@withContext null
+        val guia = _epg.value.programmes
+        Eventos.onde(jogo, d.esporte, d.canais, d.transmissoes, { c ->
+            guia[c.id.toString()].orEmpty().map { GuiaPrograma(it.start, it.stop, it.title, it.desc) }
+        })
+    }
+
+    /** As opções de um canal (FHD, HD...) prontas para o player, a melhor primeiro. */
+    fun opcoesDoCanal(c: CanalDoJogo): List<Entry> = dados?.let { d -> c.opcoes.map { canalEntry(d, it) } }.orEmpty()
 
     private fun canalEntry(d: Dados, c: Canal) = Entry(
         name = c.n, url = C + c.id, group = d.nomeCat[c.c] ?: "", logo = c.l, tvgId = c.id.toString(),
@@ -674,15 +711,23 @@ object Repository {
     }
     fun saveResume(url: String, position: Long, duration: Long) {
         val jaVisto = LocalStore.isWatched(url)
+        val comecado = LocalStore.getResume(url) > 0
         LocalStore.saveResume(url, position, duration)
+        val parou = LocalStore.getResume(url) > 0
+        if (!jaVisto && LocalStore.isWatched(url)) Nuvem.visto(url, true) // chegou perto do fim: conta como visto
         when {
-            !jaVisto && LocalStore.isWatched(url) -> Nuvem.visto(url, true) // chegou perto do fim: conta como visto
-            LocalStore.getResume(url) > 0 -> Nuvem.onde(url, position, duration)
+            parou -> Nuvem.onde(url, position, duration)
+            comecado -> Nuvem.terminou(url, duration)
         }
     }
     val watched: StateFlow<Set<String>> get() = LocalStore.watched
     fun isWatched(url: String) = LocalStore.isWatched(url)
-    fun markWatched(url: String) { LocalStore.markWatched(url); Nuvem.visto(url, true) }
+    fun markWatched(url: String) {
+        LocalStore.markWatched(url)
+        Nuvem.visto(url, true)
+        // marcou como visto no meio: sai do "Continuar assistindo", aqui e na conta
+        if (LocalStore.getResume(url) > 0) { Nuvem.terminou(url, LocalStore.duration(url)); LocalStore.clearResume(url) }
+    }
     fun unmarkWatched(url: String) { LocalStore.unmarkWatched(url); Nuvem.visto(url, false) }
     fun clearResume(url: String) = LocalStore.clearResume(url)
     fun duration(url: String): Long = LocalStore.duration(url)
@@ -694,7 +739,29 @@ object Repository {
     fun recentLive(): List<Entry> = LocalStore.recentLive()
 
     /** Filmes/episódios começados e não terminados. */
+    /** Um card por série (o episódio mais recente), do último assistido para o mais antigo, como no site. */
     fun continueWatching(): List<Entry> = LocalStore.recentVod().filter { getResume(it.url) > 0 }
+        .sortedByDescending { LocalStore.ondeComHora(it.url)?.third ?: 0L }.distinctBy { tituloDe(it.url) }
+
+    /** "v2:e:45:1:3" -> "v2:e:45"; filme fica igual. */
+    private fun tituloDe(url: String) = url.split(':').take(3).joinToString(":")
+
+    /** O "x" do card: tira o filme ou a série inteira do "Continuar assistindo", aqui e na conta (como no site). */
+    fun removerDoContinuar(e: Entry) {
+        val titulo = tituloDe(e.url)
+        Nuvem.removerProgresso(e.url)
+        LocalStore.removerDoContinuar(LocalStore.recentVod().map { it.url }.filter { tituloDe(it) == titulo })
+    }
+
+    /** Imagem deitada (backdrop) do título, para o card do "Continuar assistindo"; sem ela, a capa. */
+    fun imagemDeitada(e: Entry): String? {
+        val d = dados ?: return e.logo
+        return when {
+            e.url.startsWith(F) -> idOf(e.url, F)?.let { d.filmePorId[it]?.first }?.b
+            e.url.startsWith(E) -> idOf(e.url, E)?.let { d.seriePorId[it]?.first }?.b
+            else -> null
+        }.let { fundoUrl(it) }?.replace("/w1280/", "/w780/") ?: e.logo
+    }
 
     /** Série de um episódio (para abrir a tela da série a partir de "Continuar assistindo"). */
     fun showOf(e: Entry): Show? {

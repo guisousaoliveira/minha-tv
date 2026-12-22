@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
 }
 
 enum class Tab(val title: String) {
-    HOME("Início"), LIVE("Ao vivo"), MOVIES("Filmes"), SERIES("Séries"), MYLIST("Minha lista"), SEARCH("Buscar"), SETTINGS("Ajustes")
+    HOME("Início"), LIVE("Ao vivo"), EVENTS("Eventos"), MOVIES("Filmes"), SERIES("Séries"), MYLIST("Minha lista"), SEARCH("Buscar"), SETTINGS("Ajustes")
 }
 
 /** Telas abertas por cima das abas (voltar fecha a de cima). */
@@ -187,6 +187,7 @@ fun AppRoot(onLoaded: () -> Unit) {
                     val entrou = (i == Tab.SEARCH.ordinal && BuscaFocus.entrar?.invoke() == true) ||
                         (i == Tab.MYLIST.ordinal && ListaFocus.entrar?.invoke() == true) ||
                         (i == Tab.LIVE.ordinal && AoVivoFocus.entrar?.invoke() == true) ||
+                        (i == Tab.EVENTS.ordinal && EventosFocus.entrar?.invoke() == true) ||
                         (i == Tab.SETTINGS.ordinal && AjustesFocus.entrar?.invoke() == true)
                     if (!entrou)
                         focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
@@ -204,6 +205,8 @@ fun AppRoot(onLoaded: () -> Unit) {
             } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && i == Tab.LIVE.ordinal) {
                 // Ao vivo: ▼ vai para o canal da prévia (ou o primeiro), não para a lista de categorias
                 AoVivoFocus.entrar?.invoke() == true
+            } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && i == Tab.EVENTS.ordinal) {
+                EventosFocus.entrar?.invoke() == true
             } else if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && stack.isEmpty() && i == Tab.SETTINGS.ordinal) {
                 // Ajustes: ▼ cai sempre na versão preferida (o ícone fica na ponta direita e o foco iria para qualquer lado)
                 AjustesFocus.entrar?.invoke() == true
@@ -289,6 +292,7 @@ fun AppRoot(onLoaded: () -> Unit) {
                     holder.SaveableStateProvider("tab:${t.name}") { when (t) {
                         Tab.HOME -> HomeTv(library, nav)
                         Tab.LIVE -> AoVivoTv(library)
+                        Tab.EVENTS -> EventosTv(library)
                         Tab.MOVIES -> CatalogoTv(library, serie = false, nav)
                         Tab.SERIES -> CatalogoTv(library, serie = true, nav)
                         Tab.MYLIST -> MinhaListaTv(library, nav)
@@ -352,6 +356,7 @@ fun AppRoot(onLoaded: () -> Unit) {
                         icon = when (t) {
                             Tab.HOME -> Lucide.House
                             Tab.LIVE -> Lucide.Tv
+                            Tab.EVENTS -> Lucide.Trophy
                             Tab.MOVIES -> Lucide.Film
                             Tab.SERIES -> Lucide.Clapperboard
                             else -> Lucide.Bookmark
@@ -359,8 +364,8 @@ fun AppRoot(onLoaded: () -> Unit) {
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            StatusText()
+            // o aviso ocupa só o que sobra: com mais uma aba ele poderia empurrar a lupa e a engrenagem para fora
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { StatusText() }
             Spacer(Modifier.width(12.dp))
             // busca (lupa) e ajustes (engrenagem) como ícones, à direita
             IconNav(Lucide.Search, "Buscar", selected = Tab.entries[tab] == Tab.SEARCH, modifier = tabModifier(Tab.SEARCH.ordinal)) { openTab(Tab.SEARCH.ordinal) }
@@ -375,7 +380,7 @@ fun AppRoot(onLoaded: () -> Unit) {
 }
 
 private val TOP_BAR = 64.dp
-private val FULL_BLEED = setOf(Tab.HOME, Tab.LIVE, Tab.MOVIES, Tab.SERIES, Tab.MYLIST, Tab.SEARCH, Tab.SETTINGS)
+private val FULL_BLEED = setOf(Tab.HOME, Tab.LIVE, Tab.EVENTS, Tab.MOVIES, Tab.SERIES, Tab.MYLIST, Tab.SEARCH, Tab.SETTINGS)
 /** Abas que ficam montadas depois da primeira visita (trocar de aba é na hora). */
 private val KEEP = setOf(Tab.HOME, Tab.LIVE, Tab.MOVIES, Tab.SERIES, Tab.SEARCH)
 

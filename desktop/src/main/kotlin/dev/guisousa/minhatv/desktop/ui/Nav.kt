@@ -11,7 +11,7 @@ import dev.guisousa.minhatv.data.Repository
 import dev.guisousa.minhatv.data.Show
 import dev.guisousa.minhatv.desktop.player.PlayerController
 
-enum class Tab(val title: String) { HOME("Início"), LIVE("Ao vivo"), MOVIES("Filmes"), SHOWS("Séries"), MYLIST("Minha lista"), SEARCH("Buscar"), SETTINGS("Ajustes") }
+enum class Tab(val title: String) { HOME("Início"), LIVE("Ao vivo"), EVENTS("Eventos"), MOVIES("Filmes"), SHOWS("Séries"), MYLIST("Minha lista"), SEARCH("Buscar"), SETTINGS("Ajustes") }
 
 sealed class Route {
     data class MovieDetails(val e: Entry) : Route()

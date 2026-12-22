@@ -45,7 +45,8 @@ object UserLibrary {
     /** O que mudou (para a sincronização futura mandar só a diferença). */
     sealed class Mudanca {
         data class Lista(val key: String, val naLista: Boolean) : Mudanca()
-        data class Assistido(val key: String, val visto: Boolean) : Mudanca()
+        /** [dur]: duração, se o título estava começado (0 = só marcou como visto). */
+        data class Assistido(val key: String, val visto: Boolean, val dur: Long = 0) : Mudanca()
         data class Posicao(val key: String, val p: Progresso?) : Mudanca()
     }
     private val _mudancas = MutableSharedFlow<Mudanca>(extraBufferCapacity = 64)
@@ -83,7 +84,7 @@ object UserLibrary {
 
     fun assistido(key: String) = key in _state.value.jaAssisti
 
-    fun marcarAssistido(key: String, visto: Boolean = true) = edit(Mudanca.Assistido(key, visto)) { d ->
+    fun marcarAssistido(key: String, visto: Boolean = true, dur: Long = duracao(key)) = edit(Mudanca.Assistido(key, visto, dur)) { d ->
         if (visto) d.copy(jaAssisti = d.jaAssisti + (key to System.currentTimeMillis()), progresso = d.progresso - key)
         else d.copy(jaAssisti = d.jaAssisti - key)
     }
@@ -100,7 +101,7 @@ object UserLibrary {
     fun salvarPosicao(key: String, pos: Long, dur: Long) {
         val perto = dur > 0 && pos >= dur - END_MARGIN_MS
         when {
-            perto && pos > 60_000 -> marcarAssistido(key)
+            perto && pos > 60_000 -> marcarAssistido(key, dur = dur)
             pos > MIN_RESUME_MS -> {
                 val p = Progresso(pos, dur, System.currentTimeMillis())
                 edit(Mudanca.Posicao(key, p)) { d -> d.copy(progresso = d.progresso + (key to p)) }
@@ -109,6 +110,11 @@ object UserLibrary {
     }
 
     fun limparPosicao(key: String) = edit(Mudanca.Posicao(key, null)) { d -> d.copy(progresso = d.progresso - key) }
+
+    /** Tira do Continuar assistindo (o que não está em [recentesVod] não aparece, mesmo com posição guardada). */
+    fun removerDoContinuar(doTitulo: (String) -> Boolean) = edit { d ->
+        d.copy(recentesVod = d.recentesVod.filterNot { doTitulo(it.url) }, progresso = d.progresso.filterKeys { !doTitulo(it) })
+    }
 
     // ---- Recentes ----
 
@@ -129,7 +135,10 @@ object UserLibrary {
     fun recentesAoVivo(): List<Entry> = _state.value.recentesAoVivo
 
     /** Ajustes > Meus dados: apaga Continuar assistindo, canais recentes e marcas de visto (a Minha lista fica). */
-    fun limparHistorico() = edit { it.copy(progresso = emptyMap(), recentesVod = emptyList(), recentesAoVivo = emptyList(), jaAssisti = emptyMap()) }
+    fun limparHistorico() {
+        edit { it.copy(progresso = emptyMap(), recentesVod = emptyList(), recentesAoVivo = emptyList(), jaAssisti = emptyMap()) }
+        Nuvem.historicoLimpo()
+    }
 
     // ---- Buscas ----
 

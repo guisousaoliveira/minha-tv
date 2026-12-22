@@ -62,6 +62,9 @@ object Nuvem {
         fun onde(url: String): Triple<Long, Long, Long>?
         /** Aplica o que veio da nuvem (sem mandar de volta). */
         fun aplicarOnde(url: String, posicaoMs: Long, duracaoMs: Long, emMs: Long)
+        /** Foi tirado do "Continuar assistindo" em outro lugar: sai daqui também (sem mandar de volta). */
+        fun removerOnde(url: String)
+        fun visto(url: String): Boolean
         fun favoritos(): Set<String>
         fun aplicarFavorito(url: String, ligado: Boolean)
         fun aplicarVisto(url: String)
@@ -208,29 +211,36 @@ object Nuvem {
     private suspend fun baixar(l: Local) {
         val (token, uid) = cabecalhos() ?: return
         val primeira = l.ler("nuvem_uid") != uid // conta nova neste aparelho: junta o que já estava aqui
+        // antes de baixar: o que foi tirado aqui sem internet ainda está na nuvem e voltaria para a lista
+        apagarRemovidos(token, uid, l)
+
+        val limpoEm = l.ler("nuvem_limpo")?.toLongOrNull() ?: 0L
 
         // onde parou
         val prog = pedir(token, "GET", "watch_progress?select=media_id,media_type,season,episode,playback_time,duration,percentage,updated_at&user_id=eq.${q(uid)}&order=updated_at.desc&limit=1000")
-        val naNuvem = HashSet<String>()
+        val naNuvem = HashMap<String, Long>() // url -> quando mudou na nuvem
         val aplicados = ArrayList<String>() // em ordem: o mais recente primeiro
-        (json.parseToJsonElement(prog ?: "[]") as? JsonArray)?.forEach { el ->
+        val linhas = (json.parseToJsonElement(prog ?: "[]") as? JsonArray).orEmpty()
+        linhas.forEach { el ->
             val o = el.jsonObject
             val tmdb = o.str("media_id")?.toLongOrNull() ?: return@forEach
             val url = urlDe(l, tmdb, o.str("media_type") ?: "", o.int("season"), o.int("episode")) ?: return@forEach
-            naNuvem += url
             val em = msDe(o.str("updated_at"))
+            if (em <= limpoEm) return@forEach // de antes de "limpar histórico" aqui: não volta
+            naNuvem[url] = maxOf(em, naNuvem[url] ?: 0)
             val pos = ((o.num("playback_time") ?: 0.0) * 1000).toLong()
             val dur = ((o.num("duration") ?: 0.0) * 1000).toLong()
             val pct = o.num("percentage") ?: 0.0
             val aqui = l.onde(url)
             if (aqui == null || em > aqui.third + 2_000) {
                 if (pct >= 95) l.aplicarVisto(url)
+                else if (aqui == null && pct >= 88 && l.visto(url)) Unit // terminou aqui; a nuvem ficou com os créditos
                 else if (pos > 5_000 && dur > 60_000) { l.aplicarOnde(url, pos, dur, em); aplicados += url }
             }
         }
         if (aplicados.isNotEmpty()) l.aplicarRecentes(aplicados)
         // listas (Minha lista e já assisti)
-        val listas = pedir(token, "GET", "user_lists?select=media_id,media_type,list_type,season,episode&user_id=eq.${q(uid)}&limit=5000")
+        val listas = pedir(token, "GET", "user_lists?select=media_id,media_type,list_type,season,episode,created_at&user_id=eq.${q(uid)}&limit=5000")
         val favNuvem = HashSet<String>()
         (json.parseToJsonElement(listas ?: "[]") as? JsonArray)?.forEach { el ->
             val o = el.jsonObject
@@ -238,7 +248,7 @@ object Nuvem {
             val tipo = o.str("media_type") ?: return@forEach
             when (o.str("list_type")) {
                 "watchlist" -> urlDe(l, tmdb, tipo, null, null)?.let { favNuvem += it }
-                "watched" -> urlDe(l, tmdb, tipo, o.int("season"), o.int("episode"))?.let { l.aplicarVisto(it) }
+                "watched" -> if (msDe(o.str("created_at")) > limpoEm) urlDe(l, tmdb, tipo, o.int("season"), o.int("episode"))?.let { l.aplicarVisto(it) }
             }
         }
         // Minha lista: o que está na nuvem e não aqui entra; o que saiu da nuvem (e já tinha subido) sai daqui;
@@ -250,30 +260,107 @@ object Nuvem {
             if (!primeira && u in antes) l.aplicarFavorito(u, false) else subirFavorito(token, uid, l, u, true)
         }
         l.gravar("nuvem_favs", (favNuvem + aqui.filter { itemDe(l, it) != null }).joinToString("\n"))
-        // 1º login neste aparelho: sobe o "Continuar assistindo" daqui que a nuvem não tem
-        if (primeira) {
-            for (u in l.recentesVod()) if (u !in naNuvem) l.onde(u)?.let { (pos, dur, em) -> subirOnde(token, uid, l, u, pos, dur, em) }
-            l.gravar("nuvem_uid", uid)
+        // "Continuar assistindo": sobe o que andou aqui sem internet (ou o que já estava aqui no 1º login) e tira o que
+        // foi tirado no site ou em outro aparelho (estava na nuvem na última vez e agora não está mais)
+        val conhecidos = lerConhecidos(l)
+        val novos = HashMap(naNuvem)
+        for (u in (l.recentesVod() + conhecidos.keys).distinct()) {
+            val (pos, dur, em) = l.onde(u) ?: continue
+            if (itemDe(l, u) == null) continue
+            val nuvem = naNuvem[u]
+            val antesNaNuvem = conhecidos[u]
+            val subir = when {
+                nuvem != null -> em > nuvem + 2_000
+                antesNaNuvem != null -> em > antesNaNuvem + 2_000
+                else -> primeira || em > _ultima.value
+            }
+            if (subir) { subirOnde(token, uid, l, u, pos, dur, em); novos[u] = em }
+            else if (nuvem == null && antesNaNuvem != null && linhas.size < 1000) l.removerOnde(u)
         }
+        gravarConhecidos(l, novos)
+        if (primeira) l.gravar("nuvem_uid", uid)
     }
+
+    /** O que já esteve na nuvem ("url|quando"): é o que permite saber que um título foi tirado lá. */
+    private fun lerConhecidos(l: Local): Map<String, Long> = l.ler("nuvem_prog").orEmpty().split('\n')
+        .mapNotNull { s -> s.substringAfterLast('|').toLongOrNull()?.let { s.substringBeforeLast('|') to it } }.toMap()
+
+    private fun gravarConhecidos(l: Local, m: Map<String, Long>) =
+        l.gravar("nuvem_prog", m.entries.joinToString("\n") { "${it.key}|${it.value}" })
 
     // ---------- Subir ----------
 
     private val pendentesOnde = ConcurrentHashMap<String, Job>()
 
     /** Onde parou mudou: sobe em até 10 s (o player chama várias vezes; só a última vai). */
-    fun onde(url: String, posicaoMs: Long, duracaoMs: Long) {
+    fun onde(url: String, posicaoMs: Long, duracaoMs: Long) = agendarOnde(url, posicaoMs, duracaoMs, 10_000)
+
+    /** Chegou ao fim: a nuvem fica com 100%. Sem isto ela guardava os créditos (90 e poucos %) e o título voltava. */
+    fun terminou(url: String, duracaoMs: Long) = agendarOnde(url, duracaoMs, duracaoMs, 0)
+
+    private fun agendarOnde(url: String, posicaoMs: Long, duracaoMs: Long, espera: Long) {
         val l = local ?: return
         if (!Conta.conectado || itemDe(l, url) == null) return
+        val em = System.currentTimeMillis()
         pendentesOnde.remove(url)?.cancel()
         pendentesOnde[url] = scope.launch {
-            delay(10_000)
+            delay(espera)
             pendentesOnde.remove(url)
             runCatching {
-                val (token, uid) = cabecalhos() ?: return@launch
-                subirOnde(token, uid, l, url, posicaoMs, duracaoMs, System.currentTimeMillis())
+                lock.withLock {
+                    val (token, uid) = cabecalhos() ?: return@withLock
+                    subirOnde(token, uid, l, url, posicaoMs, duracaoMs, em)
+                    gravarConhecidos(l, lerConhecidos(l) + (url to em))
+                }
             }.onFailure { log("onde parou não subiu: ${it.message}") }
         }
+    }
+
+    /**
+     * Tirou do "Continuar assistindo" (o "x" do card). Como no site, sai o título inteiro: apagar só o episódio do card
+     * faria aparecer um episódio anterior no lugar. Sem internet fica anotado e é apagado na próxima sincronização.
+     */
+    fun removerProgresso(url: String) {
+        val l = local ?: return
+        val item = itemDe(l, url) ?: return
+        val serie = url.split(':').take(3).joinToString(":")
+        fun doTitulo(u: String) = u == serie || u.startsWith("$serie:")
+        pendentesOnde.keys.filter(::doTitulo).forEach { pendentesOnde.remove(it)?.cancel() }
+        if (!Conta.conectado) return
+        val em = System.currentTimeMillis()
+        scope.launch {
+            lock.withLock {
+                l.gravar("nuvem_remover", (l.ler("nuvem_remover").orEmpty().lines().filter { it.isNotBlank() } + "${item.tipo}|${item.tmdb}|$em").joinToString("\n"))
+                gravarConhecidos(l, lerConhecidos(l).filterKeys { !doTitulo(it) })
+                runCatching {
+                    val (token, uid) = cabecalhos() ?: return@withLock
+                    apagarRemovidos(token, uid, l)
+                }.onFailure { log("remoção fica para depois: ${it.message}") }
+            }
+        }
+    }
+
+    /**
+     * Limpou o histórico neste aparelho (Ajustes): anota quando foi, para a sincronização não trazer tudo de volta.
+     * Na conta nada é apagado, porque o aviso do botão fala só deste aparelho.
+     */
+    fun historicoLimpo() {
+        val l = local ?: return
+        pendentesOnde.values.forEach { it.cancel() }
+        pendentesOnde.clear()
+        l.gravar("nuvem_limpo", System.currentTimeMillis().toString())
+        l.gravar("nuvem_prog", null)
+    }
+
+    /** Só apaga o que é de antes da remoção: se voltou a assistir depois (aqui ou em outro aparelho), fica. */
+    private fun apagarRemovidos(token: String, uid: String, l: Local) {
+        val fila = l.ler("nuvem_remover").orEmpty().lines().filter { it.isNotBlank() }
+        if (fila.isEmpty()) return
+        for (linha in fila) {
+            val (tipo, tmdb, em) = linha.split('|')
+            pedir(token, "DELETE", "watch_progress?user_id=eq.${q(uid)}&media_id=eq.$tmdb&media_type=eq.$tipo&updated_at=lte.${q(agoraIso(em.toLong()))}")
+        }
+        l.gravar("nuvem_remover", null)
     }
 
     private fun subirOnde(token: String, uid: String, l: Local, url: String, posMs: Long, durMs: Long, em: Long) {
@@ -335,7 +422,12 @@ object Nuvem {
                 val (token, uid) = cabecalhos() ?: return@launch
                 val it = itemDe(l, url) ?: return@launch
                 val filtro = filtroItem(uid, it) + "&list_type=eq.watched"
-                if (!visto) { pedir(token, "DELETE", "user_lists?$filtro"); return@launch }
+                if (!visto) {
+                    pedir(token, "DELETE", "user_lists?$filtro")
+                    // o progresso de 100% também conta como visto e marcaria de novo na próxima sincronização
+                    pedir(token, "DELETE", "watch_progress?${filtroItem(uid, it)}&percentage=gte.88")
+                    return@launch
+                }
                 val existe = pedir(token, "GET", "user_lists?select=id&$filtro&limit=1")
                 if ((json.parseToJsonElement(existe ?: "[]") as? JsonArray)?.isNotEmpty() == true) return@launch
                 val (titulo, capa) = l.tituloECapa(url) ?: ("" to null)
@@ -355,6 +447,7 @@ object Nuvem {
         pendentesOnde.values.forEach { it.cancel() }
         pendentesOnde.clear()
         l.gravar("nuvem_uid", null); l.gravar("nuvem_favs", null); l.gravar("nuvem_ultima", null)
+        l.gravar("nuvem_prog", null); l.gravar("nuvem_remover", null); l.gravar("nuvem_limpo", null)
         _ultima.value = 0
     }
 

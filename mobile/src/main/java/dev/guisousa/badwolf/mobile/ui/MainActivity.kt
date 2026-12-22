@@ -66,6 +66,7 @@ import dev.guisousa.badwolf.mobile.data.Conta
 import dev.guisousa.badwolf.mobile.v2.AbaBarra
 import dev.guisousa.badwolf.mobile.v2.AjustesV2
 import dev.guisousa.badwolf.mobile.v2.AoVivoV2
+import dev.guisousa.badwolf.mobile.v2.EventosV2
 import dev.guisousa.badwolf.mobile.v2.AuthV2
 import dev.guisousa.badwolf.mobile.v2.BuscaV2
 import dev.guisousa.badwolf.mobile.v2.CatalogoV2
@@ -128,6 +129,7 @@ private enum class AbaBeta(val rotulo: String, val icone: List<String>, val pont
     SERIES("Séries", Lucide.Tv),
     LISTA("Lista", Lucide.Bookmark),
     AO_VIVO("Ao vivo", Lucide.Radio, pontoVivo = true),
+    EVENTOS("Eventos", Lucide.Trophy),
 }
 
 class MainActivity : ComponentActivity() {
@@ -189,6 +191,7 @@ private fun App() {
                             AbaBeta.SERIES -> CatalogoV2(nav, serie = true, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                             AbaBeta.LISTA -> ListaV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                             AbaBeta.AO_VIVO -> AoVivoV2(nav, onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
+                            AbaBeta.EVENTOS -> EventosV2(onSearch = { nav.openSearch() }, onConta = { nav.openSettings() })
                         }
                     }
                 }

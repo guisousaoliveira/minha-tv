@@ -76,6 +76,7 @@ private val ITENS_RAIL = listOf(
 )
 
 private val ITEM_VIVO = ItemRail(Tab.LIVE, "TV ao Vivo", Lucide.Radio, vivo = true)
+private val ITEM_EVENTOS = ItemRail(Tab.EVENTS, "Eventos", Lucide.Trophy)
 
 @Composable
 fun W4Rail(nav: Nav, modifier: Modifier = Modifier) {
@@ -121,6 +122,11 @@ fun W4Rail(nav: Nav, modifier: Modifier = Modifier) {
                 ativo = nav.top == null && nav.tab == Tab.LIVE,
                 aberto = aberto,
             ) { nav.selectTab(Tab.LIVE) }
+            BotaoRail(
+                item = ITEM_EVENTOS,
+                ativo = nav.top == null && nav.tab == Tab.EVENTS,
+                aberto = aberto,
+            ) { nav.selectTab(Tab.EVENTS) }
         }
     }
 }

@@ -229,7 +229,7 @@ private fun App(nav: Nav) {
                         PlayerScreen()
                     } else {
                         // telas novas (W4LLE) ocupam a janela toda, com a barra lateral e o topo flutuando por cima
-                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.LIVE || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS || nav.tab == Tab.SEARCH || nav.tab == Tab.MYLIST || nav.tab == Tab.SETTINGS)) || top is Route.MovieDetails || top is Route.ShowDetails || top is Route.Tmdb || top is Route.Pessoa
+                        val telaV2 = (top == null && (nav.tab == Tab.HOME || nav.tab == Tab.LIVE || nav.tab == Tab.EVENTS || nav.tab == Tab.MOVIES || nav.tab == Tab.SHOWS || nav.tab == Tab.SEARCH || nav.tab == Tab.MYLIST || nav.tab == Tab.SETTINGS)) || top is Route.MovieDetails || top is Route.ShowDetails || top is Route.Tmdb || top is Route.Pessoa
                         Box(
                             Modifier.fillMaxSize().then(
                                 if (telaV2) Modifier else Modifier.padding(start = 84.dp, top = 72.dp),
@@ -243,6 +243,7 @@ private fun App(nav: Nav) {
                                 else -> when (nav.tab) {
                                     Tab.HOME -> HomeV2(onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.LIVE -> dev.guisousa.minhatv.desktop.v2.AoVivoDesktop(onOpacidadeTopo = { opacidadeTopo = it })
+                                    Tab.EVENTS -> dev.guisousa.minhatv.desktop.v2.EventosDesktop(onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.MOVIES -> CatalogoDesktop(serie = false, onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.SHOWS -> CatalogoDesktop(serie = true, onOpacidadeTopo = { opacidadeTopo = it })
                                     Tab.MYLIST -> dev.guisousa.minhatv.desktop.v2.ListaDesktop(onOpacidadeTopo = { opacidadeTopo = it })
