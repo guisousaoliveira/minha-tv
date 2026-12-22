@@ -317,6 +317,8 @@ fun AoVivoDesktop(onOpacidadeTopo: (Float) -> Unit) {
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(W4.Bg)
+            // espaço da barra lateral do app (Main.kt); na tela cheia ela some e o vídeo usa a janela toda
+            .padding(start = if (emTelaCheia) 0.dp else 76.dp)
             .focusRequester(foco).focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown || focado) return@onPreviewKeyEvent false

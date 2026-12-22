@@ -252,10 +252,11 @@ private fun App(nav: Nav) {
                                 }
                             }
                         }
-                        // barra lateral expansível e topo flutuante (estilo W4LLE PC); o Ao vivo tem painel próprio igual ao site
+                        // barra lateral expansível e topo flutuante (estilo W4LLE PC). O Ao vivo tem cabeçalho próprio, igual ao
+                        // site, então fica só com a barra lateral, que some na tela cheia para não cobrir o vídeo
                         val telaAoVivo = top == null && nav.tab == Tab.LIVE
+                        if (!telaAoVivo || !nav.fullscreen) W4Rail(nav, Modifier.align(Alignment.CenterStart))
                         if (!telaAoVivo) {
-                            W4Rail(nav, Modifier.align(Alignment.CenterStart))
                             W4TopBar(nav, if (telaV2) opacidadeTopo else 1f, Modifier.align(Alignment.TopCenter))
                         }
                     }
