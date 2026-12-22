@@ -156,11 +156,9 @@ object Nuvem {
         else append("&season=is.null&episode=is.null")
     }
 
-    private val iso = ThreadLocal.withInitial {
-        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-    }
-
-    private fun agoraIso(ms: Long = System.currentTimeMillis()) = iso.get()!!.format(java.util.Date(ms))
+    // um formatador por chamada: ThreadLocal.withInitial só existe no Android 8+ e derrubava o app nos mais antigos
+    private fun agoraIso(ms: Long = System.currentTimeMillis()): String =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(java.util.Date(ms))
 
     /** "2026-11-23T02:56:35.123456+00:00" -> ms. */
     internal fun msDe(s: String?): Long {

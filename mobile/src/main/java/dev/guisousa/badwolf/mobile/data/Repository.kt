@@ -101,11 +101,12 @@ object Repository {
         val seriesPorCat = LinkedHashMap<String, List<CardSerie>>()
         val umaSerie = HashMap<Long, CardSerie>()
         cats.series.forEach { c -> seriesPorCat[c.id] = catalogo.series(c.id).orEmpty().map { umaSerie.getOrPut(it.id) { it } } }
+        // (getOrPut e não putIfAbsent, que não existe no Android 6)
         // categoria de cada título: a primeira de gênero/serviço (Lançamentos e Em Alta por último)
         val filmePorId = HashMap<Long, Pair<CardFilme, String>>()
-        (cats.filmes.drop(1) + cats.filmes.take(1)).forEach { c -> filmesPorCat[c.id]?.forEach { filmePorId.putIfAbsent(it.id, it to c.id) } }
+        (cats.filmes.drop(1) + cats.filmes.take(1)).forEach { c -> filmesPorCat[c.id]?.forEach { filmePorId.getOrPut(it.id) { it to c.id } } }
         val seriePorId = HashMap<Long, Pair<CardSerie, String>>()
-        (cats.series.drop(1) + cats.series.take(1)).forEach { c -> seriesPorCat[c.id]?.forEach { seriePorId.putIfAbsent(it.id, it to c.id) } }
+        (cats.series.drop(1) + cats.series.take(1)).forEach { c -> seriesPorCat[c.id]?.forEach { seriePorId.getOrPut(it.id) { it to c.id } } }
         val vistosF = HashSet<Long>()
         val todosFilmes = filmesPorCat.values.flatten().filter { vistosF.add(it.id) }
         val vistosS = HashSet<Long>()

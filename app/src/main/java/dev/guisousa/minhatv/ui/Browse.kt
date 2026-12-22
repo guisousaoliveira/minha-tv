@@ -179,7 +179,7 @@ fun VodGridScreen(lib: Library, type: ContentType, group: String, nav: Nav) {
             items == null -> emptyList()
             else -> {
                 val firsts = LinkedHashMap<Char, Int>()
-                items.forEachIndexed { i, it -> firsts.putIfAbsent(initialOf(it.title), i) }
+                items.forEachIndexed { i, it -> firsts.getOrPut(initialOf(it.title)) { i } }
                 firsts.toList()
             }
         }
