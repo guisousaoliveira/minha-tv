@@ -32,6 +32,7 @@ object Updater {
     fun checkAsync(manual: Boolean = false) {
         if (_busy.value) return
         scope.launch {
+            if (!manual) UpdaterCore.limparBaixados(File(AppDirs.cache, "updates")) // o instalador da última atualização (84 MB)
             if (manual) _status.value = "Verificando atualizações…"
             val cur = currentVersion
             // Em modo dev local sem jpackage, só mostra resultado se for verificação manual

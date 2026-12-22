@@ -120,9 +120,12 @@ internal fun EmBreveTv() {
     }
 }
 
+/** Hoje em "2026-12-22". Sem java.time, que não existe antes do Android 8 (o app instala a partir do 6 e fechava aqui). */
+internal fun hojeIso(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
 /** Já estreou? Sem data conta como lançado (igual ao site). */
 internal fun lancado(data: String?): Boolean =
-    data.isNullOrBlank() || data.take(10) <= java.time.LocalDate.now().toString()
+    data.isNullOrBlank() || data.take(10) <= hojeIso()
 
 @Composable
 internal fun TituloSecaoTv(texto: String, modifier: Modifier = Modifier) {

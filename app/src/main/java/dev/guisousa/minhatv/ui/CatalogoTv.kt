@@ -117,7 +117,7 @@ private fun caminhoGrade(serie: Boolean, genero: Int, ordem: Ordem): String {
         // sem um mínimo de votos, o topo das "melhores notas" vira títulos com 1 voto nota 10
         Ordem.NOTAS -> "&sort_by=vote_average.desc&vote_count.gte=${if (serie) 150 else 300}"
         // só o que já estreou (senão a lista abre com estreias de daqui a anos, sem capa nem nota)
-        Ordem.NOVOS -> "&sort_by=$campo.desc&$campo.lte=${java.time.LocalDate.now()}&vote_count.gte=${if (serie) 10 else 20}"
+        Ordem.NOVOS -> "&sort_by=$campo.desc&$campo.lte=${hojeIso()}&vote_count.gte=${if (serie) 10 else 20}"
     }
 }
 

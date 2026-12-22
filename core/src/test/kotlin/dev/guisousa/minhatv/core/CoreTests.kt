@@ -132,4 +132,15 @@ class CoreTests {
         assertEquals(1, b.pessoas.size)
         assertEquals("Homem de Ferro", b.pessoas.first().papel)
     }
+
+    @Test
+    fun instaladorUsadoSaiEORecemBaixadoFica() {
+        val dir = java.nio.file.Files.createTempDirectory("updates").toFile()
+        val velho = java.io.File(dir, "velho.apk").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 7_200_000) }
+        val novo = java.io.File(dir, "novo.apk").apply { writeText("x") }
+        UpdaterCore.limparBaixados(dir)
+        assertEquals(false, velho.exists())
+        assertEquals(true, novo.exists())
+        dir.deleteRecursively()
+    }
 }

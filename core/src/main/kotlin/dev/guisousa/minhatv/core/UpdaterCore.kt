@@ -51,6 +51,13 @@ object UpdaterCore {
             .build()
     }
 
+    /**
+     * Apaga os instaladores já usados. Só os de mais de 1 h: um recém-baixado pode estar sendo instalado agora.
+     */
+    fun limparBaixados(dir: File, agora: Long = System.currentTimeMillis()) {
+        runCatching { dir.listFiles()?.forEach { if (it.isFile && agora - it.lastModified() > 3_600_000) it.delete() } }
+    }
+
     /** Compara versões semânticas ("1.0.155" > "1.0.152"). */
     fun compareVersions(a: String, b: String): Int {
         val pa = a.removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }

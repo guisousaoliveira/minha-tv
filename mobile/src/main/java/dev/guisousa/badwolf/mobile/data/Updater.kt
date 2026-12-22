@@ -22,6 +22,9 @@ object Updater {
 
     val currentName: String get() = BuildConfig.VERSION_NAME
 
+    /** O instalador que ficou da última atualização só ocupa espaço (e TV tem pouco): apaga ao abrir o app. */
+    fun limparBaixados(context: Context) = UpdaterCore.limparBaixados(File(context.cacheDir, "updates"))
+
     suspend fun check(): Release? =
         UpdaterCore.check(AppPlatform.ANDROID_MOBILE, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
             ?.let { Release(it.code, it.name, it.downloadUrl) }

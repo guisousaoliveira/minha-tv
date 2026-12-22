@@ -22,5 +22,6 @@ class BadWolfApp : Application(), coil.ImageLoaderFactory {
         super.onCreate()
         useBrazilTimeIfUnset()
         Repository.init(this)
+        Thread { dev.guisousa.badwolf.mobile.data.Updater.limparBaixados(this) }.start()
     }
 }
