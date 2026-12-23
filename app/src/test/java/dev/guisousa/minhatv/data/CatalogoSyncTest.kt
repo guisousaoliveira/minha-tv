@@ -17,7 +17,8 @@ import java.nio.file.Files
 class CatalogoSyncTest {
 
     private val arquivos = HashMap<String, String>()
-    private val pedidos = ArrayList<String>()
+    // o catálogo baixa 4 partes ao mesmo tempo: numa lista comum, às vezes um pedido sumia e o teste falhava à toa
+    private val pedidos = java.util.Collections.synchronizedList(ArrayList<String>())
 
     /** Quantos pedidos seguidos falham de rede (conexão morta) antes de responder. */
     private var falhas = 0
