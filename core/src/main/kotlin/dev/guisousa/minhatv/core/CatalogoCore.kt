@@ -107,6 +107,9 @@ open class CatalogoBase(
     private val onWarn: (String, Throwable?) -> Unit = { _, _ -> },
 ) {
     companion object {
+        /** Espera até tentar de novo quando ainda não há catálogo nenhum: 5 s, 10 s, 20 s, 40 s e depois 1 min. */
+        fun esperaSemCatalogo(tentativa: Int): Long = (5_000L shl tentativa.coerceIn(0, 4)).coerceAtMost(60_000L)
+
         const val BASE = "https://badwolf.pages.dev/app/v2/"
         const val UA = "VLC/3.0.20 LibVLC/3.0.20"
         val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }

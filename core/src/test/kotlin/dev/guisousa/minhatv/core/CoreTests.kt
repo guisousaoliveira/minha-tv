@@ -143,4 +143,11 @@ class CoreTests {
         assertEquals(true, novo.exists())
         dir.deleteRecursively()
     }
+
+    @Test
+    fun semCatalogoTentaDeNovoEmSegundosENuncaPassaDeUmMinuto() {
+        val esperas = (0..5).map { CatalogoBase.esperaSemCatalogo(it) }
+        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L), esperas)
+        assertEquals(60_000L, CatalogoBase.esperaSemCatalogo(1_000)) // horas sem internet
+    }
 }

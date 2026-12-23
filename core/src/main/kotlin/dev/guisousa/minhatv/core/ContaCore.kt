@@ -15,9 +15,7 @@ object ContaCore {
     fun sessaoAcabou(codigo: Int, corpo: String): Boolean =
         (codigo == 400 || codigo == 401 || codigo == 403) && corpo.trimStart().startsWith("{") && FIM.containsMatchIn(corpo)
 
-    /** Aviso de que a conta saiu sem a pessoa pedir. [nome] pode vir vazio. */
-    fun tituloSaiu(nome: String): String = if (nome.isBlank()) "Sua conta saiu" else "A conta $nome saiu"
-
-    const val TEXTO_SAIU = "O acesso terminou no servidor. Isso acontece, por exemplo, quando a senha é trocada. " +
-        "O que está guardado aqui continua, só parou de sincronizar com os outros aparelhos."
+    /** Aviso de que a conta saiu sem a pessoa pedir: curto, para ler de longe na TV. */
+    const val TITULO_SAIU = "Conta desconectada"
+    const val TEXTO_SAIU = "Entre de novo."
 }

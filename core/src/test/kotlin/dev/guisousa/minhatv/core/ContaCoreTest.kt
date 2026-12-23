@@ -1,7 +1,6 @@
 package dev.guisousa.minhatv.core
 
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -22,10 +21,5 @@ class ContaCoreTest {
         assertFalse(ContaCore.sessaoAcabou(429, """{"error_code":"over_request_rate_limit"}"""))
         assertFalse(ContaCore.sessaoAcabou(500, """{"msg":"refresh_token"}"""))
         assertFalse(ContaCore.sessaoAcabou(400, ""))
-    }
-
-    @Test fun `aviso funciona sem o nome da conta`() {
-        assertEquals("A conta gui saiu", ContaCore.tituloSaiu("gui"))
-        assertEquals("Sua conta saiu", ContaCore.tituloSaiu(""))
     }
 }

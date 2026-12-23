@@ -8,6 +8,10 @@ n=0
 shot() { n=$((n+1)); sleep "${2:-2}"; adb exec-out screencap -p > "$OUT/$(printf %02d $n)-$1.png"; echo "print $n: $1"; }
 key() { for k in "$@"; do adb shell input keyevent "$k"; sleep 0.6; done; }
 
+# a TV virtual liga antes da internet dela: sem esperar, o app abre sem catálogo e as fotos saem vazias
+for i in $(seq 1 30); do adb shell ping -c1 -W1 badwolf.pages.dev 2>&1 | grep -q '^PING' && break; sleep 2; done
+echo "internet da TV: esperei $i"
+
 adb install -r MinhaTV.apk
 adb shell am start -n dev.guisousa.minhatv/.ui.MainActivity
 shot boas-vindas 10
@@ -74,14 +78,13 @@ for i in 1 2 3 4 5 6; do key KEYCODE_DPAD_UP; done
 key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
 shot ajustes 3
 
-# Conta que saiu sozinha: guarda uma sessão inventada, o servidor recusa e o app tem que avisar
-adb root > /dev/null 2>&1; adb wait-for-device
-adb shell am force-stop dev.guisousa.minhatv
-dados=/data/data/dev.guisousa.minhatv
-adb shell "dono=\$(stat -c %u $dados); mkdir -p $dados/shared_prefs; echo '<map><string name=\"user_id\">teste</string><string name=\"refresh\">sessao-inventada</string><string name=\"nome\">visitante</string><boolean name=\"boas_vindas_vistas\" value=\"true\" /></map>' > $dados/shared_prefs/conta.xml; chown -R \$dono:\$dono $dados/shared_prefs; restorecon -R $dados/shared_prefs" || echo "sem root: não deu para testar o aviso da conta"
+# Primeira abertura sem internet: avisa e carrega sozinho quando ela volta
+adb shell pm clear dev.guisousa.minhatv
+adb shell svc wifi disable; adb shell svc data disable; sleep 3
 adb shell am start -n dev.guisousa.minhatv/.ui.MainActivity
-shot conta-saiu 25
-key KEYCODE_DPAD_CENTER
-shot conta-entrar-de-novo 5
+sleep 12; key KEYCODE_BACK
+shot sem-internet 3
+adb shell svc wifi enable; adb shell svc data enable
+shot internet-voltou 60
 adb logcat -d -t 400 '*:E' > "$OUT/erros.txt" || true
 adb logcat -d -s MinhaTV:I > "$OUT/minhatv-log.txt" || true

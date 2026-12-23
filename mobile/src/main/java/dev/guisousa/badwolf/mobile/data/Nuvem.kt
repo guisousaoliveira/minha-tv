@@ -1,5 +1,6 @@
 package dev.guisousa.badwolf.mobile.data
 
+import dev.guisousa.minhatv.core.NuvemCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -193,7 +194,8 @@ object Nuvem {
             lock.withLock {
                 _sincronizando.value = true
                 try {
-                    baixar(l)
+                    // sem token (sem internet ou a conta saiu) nada foi conferido: marcar como feito fazia o que andou aqui não subir mais
+                    if (!baixar(l)) return@withLock
                     val agora = System.currentTimeMillis()
                     l.gravar("nuvem_ultima", agora.toString())
                     _ultima.value = agora
@@ -206,9 +208,12 @@ object Nuvem {
         }
     }
 
-    private suspend fun baixar(l: Local) {
-        val (token, uid) = cabecalhos() ?: return
-        val primeira = l.ler("nuvem_uid") != uid // conta nova neste aparelho: junta o que já estava aqui
+    /** false = não deu para falar com a conta. */
+    private suspend fun baixar(l: Local): Boolean {
+        val (token, uid) = cabecalhos() ?: return false
+        val dono = l.ler("nuvem_uid")
+        val primeira = dono != uid // conta nova neste aparelho: junta o que já estava aqui
+        if (primeira && dono != null) apagarNotas(l) // trocou de conta: as anotações da outra não valem para esta
         // antes de baixar: o que foi tirado aqui sem internet ainda está na nuvem e voltaria para a lista
         apagarRemovidos(token, uid, l)
 
@@ -265,18 +270,15 @@ object Nuvem {
         for (u in (l.recentesVod() + conhecidos.keys).distinct()) {
             val (pos, dur, em) = l.onde(u) ?: continue
             if (itemDe(l, u) == null) continue
-            val nuvem = naNuvem[u]
-            val antesNaNuvem = conhecidos[u]
-            val subir = when {
-                nuvem != null -> em > nuvem + 2_000
-                antesNaNuvem != null -> em > antesNaNuvem + 2_000
-                else -> primeira || em > _ultima.value
+            when (NuvemCore.continuar(em, naNuvem[u], conhecidos[u], primeira, _ultima.value, listaInteira = linhas.size < 1000)) {
+                NuvemCore.Acao.SUBIR -> { subirOnde(token, uid, l, u, pos, dur, em); novos[u] = em }
+                NuvemCore.Acao.TIRAR -> l.removerOnde(u)
+                NuvemCore.Acao.DEIXAR -> Unit
             }
-            if (subir) { subirOnde(token, uid, l, u, pos, dur, em); novos[u] = em }
-            else if (nuvem == null && antesNaNuvem != null && linhas.size < 1000) l.removerOnde(u)
         }
         gravarConhecidos(l, novos)
         if (primeira) l.gravar("nuvem_uid", uid)
+        return true
     }
 
     /** O que já esteve na nuvem ("url|quando"): é o que permite saber que um título foi tirado lá. */
@@ -440,10 +442,15 @@ object Nuvem {
     }
 
     /** Saiu da conta: esquece o que sabia da nuvem (o que está no aparelho fica). */
-    fun esquecer() {
+    suspend fun esquecer() {
         val l = local ?: return
         pendentesOnde.values.forEach { it.cancel() }
         pendentesOnde.clear()
+        // espera a sincronização em andamento: senão ela terminava depois e gravava tudo de novo
+        lock.withLock { apagarNotas(l) }
+    }
+
+    private fun apagarNotas(l: Local) {
         l.gravar("nuvem_uid", null); l.gravar("nuvem_favs", null); l.gravar("nuvem_ultima", null)
         l.gravar("nuvem_prog", null); l.gravar("nuvem_remover", null); l.gravar("nuvem_limpo", null)
         _ultima.value = 0

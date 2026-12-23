@@ -1,6 +1,7 @@
 package dev.guisousa.minhatv.data
 
 import dev.guisousa.minhatv.core.CanalDoJogo
+import dev.guisousa.minhatv.core.CatalogoBase
 import dev.guisousa.minhatv.core.Emissora
 import dev.guisousa.minhatv.core.Eventos
 import dev.guisousa.minhatv.core.GuiaPrograma
@@ -280,6 +281,9 @@ object Repository {
             val temLocal = try { runCatching { carregar() }.getOrDefault(false) } finally { _isLoading.value = false }
             if (!temLocal) _status.value = "Baixando o catálogo…"
             sync(force = true)
+            // abriu sem internet e sem nada guardado: tenta de novo em segundos, não só daqui a meia hora
+            var tentativa = 0
+            while (dados == null) { delay(CatalogoBase.esperaSemCatalogo(tentativa++)); sync(force = true) }
             // confere de novo de tempos em tempos enquanto o app está aberto
             while (true) {
                 delay(30 * 60_000L)

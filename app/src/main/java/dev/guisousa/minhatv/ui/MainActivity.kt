@@ -237,9 +237,9 @@ fun AppRoot(onLoaded: () -> Unit) {
     var entrarDeNovo by rememberSaveable { mutableStateOf(false) }
     val saiuSozinho by dev.guisousa.minhatv.data.Conta.saiuSozinho.collectAsState()
     LaunchedEffect(saiuSozinho, loading, showWelcomeAuth) {
-        val nome = saiuSozinho ?: return@LaunchedEffect
+        if (saiuSozinho == null) return@LaunchedEffect
         if (loading || showWelcomeAuth) return@LaunchedEffect
-        avisarContaSaiu(context, nome, onEntrar = { entrarDeNovo = true }, onVisto = { dev.guisousa.minhatv.data.Conta.avisoVisto() })
+        avisarContaSaiu(context, onEntrar = { entrarDeNovo = true }, onVisto = { dev.guisousa.minhatv.data.Conta.avisoVisto() })
     }
 
     // focou uma aba e ficou ~300 ms parado nela: troca a tela (sem precisar de OK)

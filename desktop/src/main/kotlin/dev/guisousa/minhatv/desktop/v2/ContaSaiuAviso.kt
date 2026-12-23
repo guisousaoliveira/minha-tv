@@ -25,19 +25,19 @@ import dev.guisousa.minhatv.data.Conta
  */
 @Composable
 fun ContaSaiuAviso(onEntrar: () -> Unit, modifier: Modifier = Modifier) {
-    val nome = Conta.saiuSozinho.collectAsState().value ?: return
+    Conta.saiuSozinho.collectAsState().value ?: return
     Column(
-        modifier.width(380.dp)
+        modifier.width(300.dp)
             .background(W4.SurfaceRaised, W4.RadiusLg)
             .border(1.dp, W4.BorderStrong, W4.RadiusLg)
             .padding(20.dp),
     ) {
-        Text(ContaCore.tituloSaiu(nome), color = W4.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
+        Text(ContaCore.TITULO_SAIU, color = W4.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
         Text(ContaCore.TEXTO_SAIU, color = W4.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BotaoPrimario("Entrar de novo", null, compacto = true) { Conta.avisoVisto(); onEntrar() }
+            BotaoPrimario("Entrar", null, compacto = true) { Conta.avisoVisto(); onEntrar() }
             BotaoVidro("Agora não", null, Modifier.height(40.dp)) { Conta.avisoVisto() }
         }
     }

@@ -241,13 +241,13 @@ private fun App() {
 /** Avisa que a conta saiu sem a pessoa pedir (senha trocada, acesso encerrado). */
 @Composable
 private fun ContaSaiuDialog(onEntrar: () -> Unit) {
-    val nome = Conta.saiuSozinho.collectAsState().value ?: return
+    Conta.saiuSozinho.collectAsState().value ?: return
     AlertDialog(
         onDismissRequest = { Conta.avisoVisto() },
-        title = { Text(ContaCore.tituloSaiu(nome), color = Palette.Text) },
+        title = { Text(ContaCore.TITULO_SAIU, color = Palette.Text) },
         text = { Text(ContaCore.TEXTO_SAIU, color = Palette.TextDim) },
         confirmButton = {
-            TextButton(onClick = { Conta.avisoVisto(); onEntrar() }) { Text("Entrar de novo", color = Palette.Brand, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = { Conta.avisoVisto(); onEntrar() }) { Text("Entrar", color = Palette.Brand, fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = { Conta.avisoVisto() }) { Text("Agora não", color = Palette.TextDim) } },
         containerColor = Palette.SurfaceHigh,
