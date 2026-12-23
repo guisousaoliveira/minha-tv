@@ -1,0 +1,31 @@
+--------- beginning of main
+--------- beginning of system
+12-23 00:50:53.264   472   618 E WifiVendorHal: stopRssiMonitoring(l.2133) failed {.code = ERROR_NOT_AVAILABLE, .description = }
+12-23 00:50:53.495   472  1501 E WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10050, packageName=com.google.android.tvrecommendations, reason=java.lang.SecurityException: UID 10050 has no location permission
+12-23 00:50:53.538   472  1223 E WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10050, packageName=com.google.android.tvrecommendations, reason=java.lang.SecurityException: UID 10050 has no location permission
+12-23 00:50:53.711   262   262 E Netd    : Error adding route ::/0 -> fe80::2 wlan0 to table 1014: File exists
+12-23 00:50:53.917  1020  1740 E GmsTaskScheduler: sendWakeUpEvent called on SchedulerClientBroadcastStrategy
+12-23 00:50:54.053  1020  5511 E GmsTaskScheduler: sendWakeUpEvent called on SchedulerClientBroadcastStrategy
+12-23 00:50:55.992   472  1501 E WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10050, packageName=com.google.android.tvrecommendations, reason=java.lang.SecurityException: UID 10050 has no location permission
+12-23 00:50:56.563  2427  2492 E libc    : Access denied finding property "ro.odm.cast.ssid_suffix"
+12-23 00:50:56.575  2427  2427 E chromium: [2427:2427:ERROR:cert_util.cc(174)] Certs missing,
+12-23 00:50:56.575  2427  2427 E chromium: [2427:2427:ERROR:client_auth_signer.cc(205)] Cast certificate verification: CastCertError::ERR_CERTS_MISSING
+12-23 00:50:56.575  2427  2427 E chromium: [2427:2427:ERROR:cast_auth_headers.cc(169)] Unable to update signature header
+12-23 00:51:02.562   445   445 E netmgr  : qemu_pipe_open_ns:62: Could not connect to the 'pipe:qemud:network' service: Invalid argument
+12-23 00:51:02.562   445   445 E netmgr  : Failed to open QEMU pipe 'qemud:network': Invalid argument
+12-23 00:51:02.574   457   457 E wifi_forwarder: qemu_pipe_open_ns:62: Could not connect to the 'pipe:qemud:wififorward' service: Invalid argument
+12-23 00:51:02.574   457   457 E wifi_forwarder: RemoteConnection failed to initialize: RemoteConnection failed to open pipe
+12-23 00:51:17.265   156   156 E SELinux : avc:  denied  { find } for interface=android.hardware.memtrack::IMemtrack sid=u:r:gmscore_app:s0:c512,c768 pid=1020 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:hal_memtrack_hwservice:s0 tclass=hwservice_manager permissive=0
+12-23 00:51:17.266  1020  5604 E memtrack: Couldn't load memtrack module
+12-23 00:51:23.775   156   156 E SELinux : avc:  denied  { find } for interface=android.hardware.memtrack::IMemtrack sid=u:r:gmscore_app:s0:c512,c768 pid=2148 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:hal_memtrack_hwservice:s0 tclass=hwservice_manager permissive=0
+12-23 00:51:23.775  2148  5605 E memtrack: Couldn't load memtrack module
+12-23 00:51:26.974  2427  2511 E cr_ClientAuthCredsWidevine: Server returned HTTP error code 401
+12-23 00:51:26.974  2427  2511 E cr_ClientAuthCredsWidevine: attemptCredsProvisioning. Received null response.
+12-23 00:51:34.000  5608  5608 E ogle.android.t: Not starting debugger since process cannot load the jdwp agent.
+12-23 00:51:34.057  5635  5635 E droid.tv.commo: Not starting debugger since process cannot load the jdwp agent.
+12-23 00:51:45.253  2148  2296 E libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 00:51:45.253  2148  2296 E libc    : Access denied finding property "service.adb.tls.port"
+12-23 00:51:45.496  1020  1639 E GmsTaskScheduler: sendWakeUpEvent called on SchedulerClientBroadcastStrategy
+12-23 00:51:48.117  2427  2427 E cr_LocalGrpcAuthService: Calling package not allowed.
+12-23 00:51:48.118  1142  1142 E LocalGrpcAuthClientImpl: invalid message
+12-23 00:51:48.118  1142  1142 E cr_AssistantManagerInternal$AssistantLocalGrpcAuthCallback: the port or token cannot be retrieved from local grpc client

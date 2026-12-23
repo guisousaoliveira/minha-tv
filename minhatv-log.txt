@@ -1,0 +1,20 @@
+--------- beginning of main
+--------- beginning of system
+12-23 00:46:46.277  3169  3198 I MinhaTV : catálogo 9a1b5e12: 1817 canais, 19294 filmes, 9833 séries
+12-23 00:50:31.692  5391  5412 W MinhaTV : catálogo: manifesto.json falhou (tentativa 1 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:32.193  5391  5412 W MinhaTV : catálogo: manifesto.json falhou (tentativa 2 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:33.195  5391  5412 W MinhaTV : catálogo: manifesto.json falhou (tentativa 3 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:33.195  5391  5412 W MinhaTV : catálogo: não atualizou
+12-23 00:50:33.205  5391  5412 W MinhaTV : catálogo: manifesto.json falhou (tentativa 1 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:33.706  5391  5412 W MinhaTV : catálogo: manifesto.json falhou (tentativa 2 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:34.708  5391  5412 W MinhaTV : catálogo: manifesto.json falhou (tentativa 3 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:34.708  5391  5412 W MinhaTV : catálogo: não atualizou
+12-23 00:50:38.206  5391  5415 W MinhaTV : catálogo: manifesto.json falhou (tentativa 1 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:38.708  5391  5415 W MinhaTV : catálogo: manifesto.json falhou (tentativa 2 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:39.722  5391  5415 W MinhaTV : catálogo: manifesto.json falhou (tentativa 3 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:39.722  5391  5415 W MinhaTV : catálogo: não atualizou
+12-23 00:50:49.725  5391  5415 W MinhaTV : catálogo: manifesto.json falhou (tentativa 1 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:50.229  5391  5415 W MinhaTV : catálogo: manifesto.json falhou (tentativa 2 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:51.239  5391  5415 W MinhaTV : catálogo: manifesto.json falhou (tentativa 3 de 3): java.net.UnknownHostException: Unable to resolve host "badwolf.pages.dev": No address associated with hostname
+12-23 00:50:51.239  5391  5415 W MinhaTV : catálogo: não atualizou
+12-23 00:51:15.476  5391  5422 I MinhaTV : catálogo 9a1b5e12: 1817 canais, 19294 filmes, 9833 séries
