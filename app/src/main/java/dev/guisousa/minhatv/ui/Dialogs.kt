@@ -156,3 +156,14 @@ fun confirm(context: Context, title: String, message: String, yes: String, onYes
         .setNegativeButton("Cancelar", null)
         .show()
 }
+
+/** Avisa que a conta saiu sem a pessoa pedir. [onVisto] roda em qualquer saída (botão ou VOLTAR). */
+fun avisarContaSaiu(context: Context, nome: String, onEntrar: () -> Unit, onVisto: () -> Unit) {
+    AlertDialog.Builder(context, dev.guisousa.minhatv.R.style.Theme_MinhaTV_Dialog)
+        .setTitle(dev.guisousa.minhatv.core.ContaCore.tituloSaiu(nome))
+        .setMessage(dev.guisousa.minhatv.core.ContaCore.TEXTO_SAIU)
+        .setPositiveButton("Entrar de novo") { _, _ -> onEntrar() }
+        .setNegativeButton("Agora não", null)
+        .setOnDismissListener { onVisto() }
+        .show()
+}

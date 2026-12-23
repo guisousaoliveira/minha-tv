@@ -3,6 +3,7 @@ package dev.guisousa.badwolf.mobile.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
+import dev.guisousa.minhatv.core.ContaCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,8 +68,13 @@ object Conta {
     /** Quem está conectado (null = sem conta). */
     val usuario: StateFlow<Usuario?> = _usuario
 
+    private val _saiuSozinho = MutableStateFlow<String?>(null)
+    /** Nome da conta que saiu sem a pessoa pedir ("" se não sabemos o nome). Fica guardado até ela ver o aviso; null = nada a avisar. */
+    val saiuSozinho: StateFlow<String?> = _saiuSozinho
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences("conta", Context.MODE_PRIVATE)
+        _saiuSozinho.value = prefs.getString("saiu_sozinho", null)
         val id = prefs.getString("user_id", null)
         if (id != null && prefs.getString("refresh", null) != null) {
             _usuario.value = Usuario(id, prefs.getString("nome", null) ?: "")
@@ -101,8 +107,9 @@ object Conta {
         post("/auth/v1/token?grant_type=refresh_token", body).use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) {
-                // 400/401: sessão revogada ou vencida. Outros erros (rede, 5xx): tenta de novo depois.
-                if (r.code == 400 || r.code == 401) limpar()
+                // Só sai se o servidor disser que a sessão acabou; outros erros (rede, servidor, chave) tentam de novo depois.
+                // Quem estava conectado é avisado (login por código que falhou não conta).
+                if (ContaCore.sessaoAcabou(r.code, text)) limpar(saiuSozinho = _usuario.value?.nome)
                 return false
             }
             val o = json.parseToJsonElement(text).jsonObject
@@ -149,6 +156,7 @@ object Conta {
             val nome = buscarNome(id, prefs.getString("access", null)!!) ?: nomeDica ?: ""
             prefs.edit().putString("nome", nome).putBoolean("ja_viu_boas_vindas", true).apply()
             _usuario.value = Usuario(id, nome)
+            avisoVisto()
             true
         }
     }
@@ -179,6 +187,7 @@ object Conta {
                     val exibir = buscarNome(userId, access) ?: nome
                     prefs.edit().putString("nome", exibir).putBoolean("ja_viu_boas_vindas", true).apply()
                     _usuario.value = Usuario(userId, exibir)
+                    avisoVisto()
                     null
                 }
             }.getOrElse { "Sem internet? Não consegui falar com o servidor." }
@@ -237,6 +246,7 @@ object Conta {
                         val exibir = buscarNome(userId, access) ?: nome
                         prefs.edit().putString("nome", exibir).putBoolean("ja_viu_boas_vindas", true).apply()
                         _usuario.value = Usuario(userId, exibir)
+                        avisoVisto()
                         null
                     } else {
                         precisaLogin = true
@@ -250,15 +260,24 @@ object Conta {
         null
     }
 
-    private fun limpar() {
+    private fun limpar(saiuSozinho: String? = null) {
         prefs.edit()
             .remove("access")
             .remove("refresh")
             .remove("expira")
             .remove("user_id")
             .remove("nome")
+            .putString("saiu_sozinho", saiuSozinho)
             .apply()
+        _saiuSozinho.value = saiuSozinho
         _usuario.value = null
+    }
+
+    /** A pessoa já viu o aviso (ou entrou de novo). */
+    fun avisoVisto() {
+        if (_saiuSozinho.value == null) return
+        prefs.edit().remove("saiu_sozinho").apply()
+        _saiuSozinho.value = null
     }
 
     /** Sai da conta nesta TV. O que está guardado no aparelho continua. */

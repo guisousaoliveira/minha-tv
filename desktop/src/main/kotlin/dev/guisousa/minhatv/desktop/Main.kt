@@ -82,6 +82,7 @@ import dev.guisousa.minhatv.desktop.ui.Route
 import dev.guisousa.minhatv.desktop.ui.Tab
 import dev.guisousa.minhatv.desktop.ui.rememberHover
 import dev.guisousa.minhatv.desktop.v2.CatalogoDesktop
+import dev.guisousa.minhatv.desktop.v2.ContaSaiuAviso
 import dev.guisousa.minhatv.desktop.v2.DetalhesFilmeDesktop
 import dev.guisousa.minhatv.desktop.v2.DetalhesSerieDesktop
 import dev.guisousa.minhatv.desktop.v2.HomeV2
@@ -259,6 +260,10 @@ private fun App(nav: Nav) {
                         if (!telaAoVivo) {
                             W4TopBar(nav, if (telaV2) opacidadeTopo else 1f, Modifier.align(Alignment.TopCenter))
                         }
+                    }
+                    // conta que saiu sozinha: cartão no canto, sem travar a tela e sem cobrir o vídeo
+                    if (top != Route.Player && !nav.fullscreen && nav.authModalTab == null) {
+                        ContaSaiuAviso(onEntrar = { nav.openAuth(0) }, Modifier.align(Alignment.BottomEnd).padding(24.dp))
                     }
                     nav.authModalTab?.let { tab ->
                         AuthModal(initialTab = tab, onDismiss = { nav.closeAuth() })

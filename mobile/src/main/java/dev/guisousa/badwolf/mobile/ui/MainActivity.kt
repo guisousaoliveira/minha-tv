@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -72,6 +73,7 @@ import dev.guisousa.badwolf.mobile.v2.BuscaV2
 import dev.guisousa.badwolf.mobile.v2.CatalogoV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesFilmeV2
 import dev.guisousa.badwolf.mobile.v2.DetalhesSerieV2
+import dev.guisousa.minhatv.core.ContaCore
 import dev.guisousa.minhatv.core.TmdbCore
 import dev.guisousa.badwolf.mobile.v2.DetalhesTmdbV2
 import dev.guisousa.badwolf.mobile.v2.PessoaV2
@@ -233,6 +235,23 @@ private fun App() {
         }
     }
     UpdateDialog(update)
+    if (!showWelcome) ContaSaiuDialog(onEntrar = { nav.openAuth() })
+}
+
+/** Avisa que a conta saiu sem a pessoa pedir (senha trocada, acesso encerrado). */
+@Composable
+private fun ContaSaiuDialog(onEntrar: () -> Unit) {
+    val nome = Conta.saiuSozinho.collectAsState().value ?: return
+    AlertDialog(
+        onDismissRequest = { Conta.avisoVisto() },
+        title = { Text(ContaCore.tituloSaiu(nome), color = Palette.Text) },
+        text = { Text(ContaCore.TEXTO_SAIU, color = Palette.TextDim) },
+        confirmButton = {
+            TextButton(onClick = { Conta.avisoVisto(); onEntrar() }) { Text("Entrar de novo", color = Palette.Brand, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = { Conta.avisoVisto() }) { Text("Agora não", color = Palette.TextDim) } },
+        containerColor = Palette.SurfaceHigh,
+    )
 }
 
 /** Barra inferior compacta em vidro obsidiana espelhando o BottomNav do W4LLE TV mobile. */

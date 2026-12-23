@@ -233,6 +233,15 @@ fun AppRoot(onLoaded: () -> Unit) {
         }
     }
 
+    // A conta saiu sozinha: avisa uma vez, depois de carregar e nunca por cima das boas-vindas
+    var entrarDeNovo by rememberSaveable { mutableStateOf(false) }
+    val saiuSozinho by dev.guisousa.minhatv.data.Conta.saiuSozinho.collectAsState()
+    LaunchedEffect(saiuSozinho, loading, showWelcomeAuth) {
+        val nome = saiuSozinho ?: return@LaunchedEffect
+        if (loading || showWelcomeAuth) return@LaunchedEffect
+        avisarContaSaiu(context, nome, onEntrar = { entrarDeNovo = true }, onVisto = { dev.guisousa.minhatv.data.Conta.avisoVisto() })
+    }
+
     // focou uma aba e ficou ~300 ms parado nela: troca a tela (sem precisar de OK)
     LaunchedEffect(focusedTab) {
         val f = focusedTab ?: return@LaunchedEffect
@@ -376,6 +385,7 @@ fun AppRoot(onLoaded: () -> Unit) {
         if (showWelcomeAuth) {
             EntrarDialog(onClose = { showWelcomeAuth = false }, boasVindas = true)
         }
+        if (entrarDeNovo) EntrarDialog(onClose = { entrarDeNovo = false }, boasVindas = false)
     }
 }
 

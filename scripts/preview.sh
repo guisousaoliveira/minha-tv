@@ -73,5 +73,15 @@ shot eventos-jogo 4
 for i in 1 2 3 4 5 6; do key KEYCODE_DPAD_UP; done
 key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
 shot ajustes 3
+
+# Conta que saiu sozinha: guarda uma sessão inventada, o servidor recusa e o app tem que avisar
+adb root > /dev/null 2>&1; adb wait-for-device
+adb shell am force-stop dev.guisousa.minhatv
+dados=/data/data/dev.guisousa.minhatv
+adb shell "dono=\$(stat -c %u $dados); mkdir -p $dados/shared_prefs; echo '<map><string name=\"user_id\">teste</string><string name=\"refresh\">sessao-inventada</string><string name=\"nome\">visitante</string><boolean name=\"boas_vindas_vistas\" value=\"true\" /></map>' > $dados/shared_prefs/conta.xml; chown -R \$dono:\$dono $dados/shared_prefs; restorecon -R $dados/shared_prefs" || echo "sem root: não deu para testar o aviso da conta"
+adb shell am start -n dev.guisousa.minhatv/.ui.MainActivity
+shot conta-saiu 25
+key KEYCODE_DPAD_CENTER
+shot conta-entrar-de-novo 5
 adb logcat -d -t 400 '*:E' > "$OUT/erros.txt" || true
 adb logcat -d -s MinhaTV:I > "$OUT/minhatv-log.txt" || true

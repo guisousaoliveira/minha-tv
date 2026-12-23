@@ -1,5 +1,6 @@
 package dev.guisousa.minhatv.data
 
+import dev.guisousa.minhatv.core.ContaCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +35,8 @@ data class Sessao(
     val userId: String? = null,
     val nome: String = "",
     val jaViuBoasVindas: Boolean = false,
+    /** Conta que saiu sem a pessoa pedir e ainda não foi avisada. */
+    val saiuSozinho: String? = null,
 )
 
 /**
@@ -61,6 +64,10 @@ object Conta {
     /** Quem está conectado (null = sem conta). */
     val usuario: StateFlow<Usuario?> = _usuario
 
+    private val _saiuSozinho = MutableStateFlow<String?>(sessao.saiuSozinho)
+    /** Nome da conta que saiu sem a pessoa pedir ("" se não sabemos o nome). Fica guardado até ela ver o aviso; null = nada a avisar. */
+    val saiuSozinho: StateFlow<String?> = _saiuSozinho
+
     val conectado get() = _usuario.value != null
 
     val jaViuBoasVindas: Boolean get() = sessao.jaViuBoasVindas
@@ -72,6 +79,7 @@ object Conta {
     private fun guardar(s: Sessao) {
         sessao = s
         store.writeNow(s)
+        _saiuSozinho.value = s.saiuSozinho
     }
 
     private fun post(path: String, body: String, bearer: String? = null): Response {
@@ -99,8 +107,9 @@ object Conta {
         post("/auth/v1/token?grant_type=refresh_token", body).use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) {
-                // 400/401: sessão revogada ou vencida. Outros erros (rede, 5xx): tenta de novo depois.
-                if (r.code == 400 || r.code == 401) limpar()
+                // Só sai se o servidor disser que a sessão acabou; outros erros (rede, servidor, chave) tentam de novo depois.
+                // Quem estava conectado é avisado (login por código que falhou não conta).
+                if (ContaCore.sessaoAcabou(r.code, text)) limpar(saiuSozinho = _usuario.value?.nome)
                 return false
             }
             val s = sessaoDe(text, sessao.nome) ?: return false
@@ -202,9 +211,15 @@ object Conta {
         }
     }
 
-    private fun limpar() {
-        guardar(Sessao(jaViuBoasVindas = sessao.jaViuBoasVindas))
+    private fun limpar(saiuSozinho: String? = null) {
+        guardar(Sessao(jaViuBoasVindas = sessao.jaViuBoasVindas, saiuSozinho = saiuSozinho))
         _usuario.value = null
+    }
+
+    /** A pessoa já viu o aviso (ou entrou de novo). */
+    fun avisoVisto() {
+        if (_saiuSozinho.value == null) return
+        guardar(sessao.copy(saiuSozinho = null))
     }
 
     /** Sai da conta neste computador. O que está guardado aqui continua. */
