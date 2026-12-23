@@ -166,4 +166,6 @@ fun avisarContaSaiu(context: Context, onEntrar: () -> Unit, onVisto: () -> Unit)
         .setNegativeButton("Agora não", null)
         .setOnDismissListener { onVisto() }
         .show()
+        // o Android começaria em "Agora não": um OK no controle, sem ler, fecharia o aviso
+        .getButton(AlertDialog.BUTTON_POSITIVE)?.apply { isFocusableInTouchMode = true; requestFocus() }
 }
