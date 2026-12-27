@@ -208,11 +208,11 @@ fun AjustesDesktop(onOpacidadeTopo: (Float) -> Unit) {
                         }
                     }
 
-                    SecaoAjustes("MEUS DADOS", "Apaga os dados salvos neste computador. Não dá pra desfazer.") {
+                    SecaoAjustes("MEUS DADOS", "Não dá pra desfazer.") {
                         val qtd = user.buscas.size
                         LinhaLimpar("Buscas recentes", if (qtd == 0) "Vazio" else "$qtd ${if (qtd == 1) "busca" else "buscas"}") { UserLibrary.limparBuscas() }
                         DivisorAjuste()
-                        LinhaLimpar("Histórico e marcas de visto", "Continuar assistindo, canais recentes e vistos (a Minha lista fica).") { UserLibrary.limparHistorico() }
+                        LinhaLimpar("Histórico e marcas de visto", "Continuar assistindo, canais recentes e vistos (a Minha lista fica). Com a conta conectada, apaga também no site e nos outros aparelhos.") { UserLibrary.limparHistorico() }
                     }
 
                     SecaoAjustes("SOBRE") {

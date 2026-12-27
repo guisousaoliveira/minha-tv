@@ -1033,7 +1033,7 @@ fun SettingsScreen(update: UpdateState, nav: Nav) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Apagar o histórico?", color = Palette.Text) },
-            text = { Text("Some o Continuar assistindo, os canais recentes e as marcas de visto. A Minha lista fica.", color = Palette.TextDim) },
+            text = { Text("Some o Continuar assistindo, os canais recentes e as marcas de visto. A Minha lista fica. Com a conta conectada, apaga também no site e nos outros aparelhos.", color = Palette.TextDim) },
             confirmButton = {
                 TextButton(onClick = { LocalStore.clearHistory(); confirmClear = false }) {
                     Text("Apagar", color = Palette.Error, fontWeight = FontWeight.Bold)

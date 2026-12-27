@@ -290,7 +290,7 @@ fun AjustesV2(update: UpdateState, nav: Nav) {
             item("dados") {
                 SecaoAjustes(
                     rotulo = "MEUS DADOS",
-                    rodape = "Apaga os dados salvos neste aparelho. Não dá pra desfazer.",
+                    rodape = "Não dá pra desfazer.",
                 ) {
                     LinhaLimpar(
                         titulo = "Buscas recentes",
@@ -303,7 +303,7 @@ fun AjustesV2(update: UpdateState, nav: Nav) {
                     DivisorAjuste()
                     LinhaLimpar(
                         titulo = "Histórico e marcas de visto",
-                        descricao = "Continuar assistindo, canais recentes e vistos (a Minha lista fica).",
+                        descricao = "Continuar assistindo, canais recentes e vistos (a Minha lista fica). Com a conta conectada, apaga também no site e nos outros aparelhos.",
                         onConfirmar = { LocalStore.clearHistory() },
                     )
                 }

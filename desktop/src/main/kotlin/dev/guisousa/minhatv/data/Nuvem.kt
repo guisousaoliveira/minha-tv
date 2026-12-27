@@ -341,19 +341,39 @@ object Nuvem {
     }
 
     /**
-     * Limpou o histórico neste aparelho (Ajustes): anota quando foi, para a sincronização não trazer tudo de volta.
-     * Na conta nada é apagado, porque o aviso do botão fala só deste aparelho.
+     * Limpou o histórico (Ajustes): apaga também na conta, senão continuava aparecendo no site e nos outros aparelhos.
+     * Vai tudo de uma vez, inclusive o que só o site mostra (títulos fora do catálogo do app). Sem internet fica anotado
+     * e é apagado na próxima sincronização. Sem conta, vale só para este aparelho.
      */
     fun historicoLimpo() {
         val l = local ?: return
         pendentesOnde.values.forEach { it.cancel() }
         pendentesOnde.clear()
-        l.gravar("nuvem_limpo", System.currentTimeMillis().toString())
+        val em = System.currentTimeMillis().toString()
+        l.gravar("nuvem_limpo", em)
         l.gravar("nuvem_prog", null)
+        if (!Conta.conectado) return
+        l.gravar("nuvem_limpar", em)
+        scope.launch {
+            lock.withLock {
+                // uma sincronização que já estava no meio pode ter anotado de novo o que acabou de ser apagado
+                l.gravar("nuvem_prog", null)
+                runCatching {
+                    val (token, uid) = cabecalhos() ?: return@withLock
+                    apagarRemovidos(token, uid, l)
+                }.onFailure { log("limpeza fica para depois: ${it.message}") }
+            }
+        }
     }
 
     /** Só apaga o que é de antes da remoção: se voltou a assistir depois (aqui ou em outro aparelho), fica. */
     private fun apagarRemovidos(token: String, uid: String, l: Local) {
+        l.ler("nuvem_limpar")?.toLongOrNull()?.let { em ->
+            val ate = q(agoraIso(em))
+            pedir(token, "DELETE", "watch_progress?user_id=eq.${q(uid)}&updated_at=lte.$ate")
+            pedir(token, "DELETE", "user_lists?user_id=eq.${q(uid)}&list_type=eq.watched&created_at=lte.$ate")
+            l.gravar("nuvem_limpar", null)
+        }
         val fila = l.ler("nuvem_remover").orEmpty().lines().filter { it.isNotBlank() }
         if (fila.isEmpty()) return
         for (linha in fila) {
@@ -453,6 +473,7 @@ object Nuvem {
     private fun apagarNotas(l: Local) {
         l.gravar("nuvem_uid", null); l.gravar("nuvem_favs", null); l.gravar("nuvem_ultima", null)
         l.gravar("nuvem_prog", null); l.gravar("nuvem_remover", null); l.gravar("nuvem_limpo", null)
+        l.gravar("nuvem_limpar", null)
         _ultima.value = 0
     }
 
