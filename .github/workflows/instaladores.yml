@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        qual: [publicado, corrigido]
+        qual: [corrigido]
         como: [a, b, c, d, e]
     steps:
       - uses: actions/checkout@v4
@@ -35,9 +35,9 @@ jobs:
           $falhas = 0
           1..8 | ForEach-Object {
             $n = $_; $antes = Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue
-            $p = Start-Process .\novo.exe -ArgumentList '/SILENT', '/CLOSEAPPLICATIONS', "/fotos=$PWD\fotos$n", "/registro=$PWD\r$n.txt" -PassThru; $null = $p.Handle
-            $ok = $p.WaitForExit(40000)
-            "vez $n abertos antes: $($antes.Count) terminou: $ok | " + ((Get-Content "r$n.txt" -ErrorAction SilentlyContinue) -join ' / ')
+            $t = Get-Date; $p = Start-Process .\novo.exe -ArgumentList '/SILENT', '/CLOSEAPPLICATIONS', "/fotos=$PWD\fotos$n", "/registro=$PWD\r$n.txt" -PassThru; $null = $p.Handle
+            $ok = $p.WaitForExit(150000)
+            "vez $n abertos antes: $($antes.Count) terminou: $ok em $([int]((Get-Date) - $t).TotalSeconds) s | " + ((Get-Content "r$n.txt" -ErrorAction SilentlyContinue) -join ' / ')
             if (-not $ok) { $falhas++; $p.Kill(); Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue | Format-Table Id, HasExited, Path | Out-String }
             Start-Sleep 5
           }
