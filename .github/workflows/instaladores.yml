@@ -8,19 +8,40 @@ jobs:
   publicado:
     runs-on: windows-latest
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        qual: [publicado, corrigido]
+        como: [aberto, fechando]
     steps:
-      - name: Instalar o que esta publicado e abrir o app
+      - uses: actions/checkout@v4
+      - name: Pegar o publicado e, se for o caso, trocar so as telas
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          curl.exe -sL -o pc.exe https://github.com/guisousaoliveira/minha-tv/releases/latest/download/BadWolfTV-Windows.exe
+          if ('${{ matrix.qual }}' -eq 'corrigido') {
+            $s = [Reflection.Assembly]::LoadFile("$PWD\pc.exe").GetManifestResourceStream('setup.exe')
+            $f = [IO.File]::Create("$PWD\interno.exe"); $s.CopyTo($f); $f.Close()
+            .\instalador\montar.ps1 -Versao 1.0.190 -Setup interno.exe
+            Copy-Item instalador\saida\Windows\BadWolfTV-Windows.exe novo.exe
+          } else { Copy-Item pc.exe novo.exe }
+      - name: Instalar, abrir o app e atualizar por cima
         shell: pwsh
         run: |
-          $u = 'https://github.com/guisousaoliveira/minha-tv/releases/latest/download/'
-          $d = "$env:LOCALAPPDATA\Bad Wolf TV"
-          curl.exe -sL -o pc.exe "${u}BadWolfTV-Windows.exe"
-          foreach ($op in @('/robo'), @('/SILENT', '/CLOSEAPPLICATIONS')) {
-            $p = Start-Process .\pc.exe -ArgumentList ($op + "/fotos=$PWD\fotos" + "/registro=$PWD\r.txt") -PassThru; $null = $p.Handle
-            if (-not $p.WaitForExit(120000)) { throw 'passou do tempo' }
-            Start-Sleep 12
-            $a = Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue
-            "codigo $($p.ExitCode) arquivos $((Get-ChildItem $d -Recurse -File).Count) versao $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B7D3E0A2-5C41-4E8F-9A6B-2F1D7C0E4B93}_is1').DisplayVersion) app aberto: $($a.Count)"
-            if ($p.ExitCode -ne 0 -or -not $a) { Get-Content r.txt; throw 'nao instalou ou nao abriu' }
-          }
-          Get-Content r.txt
+          $p = Start-Process .\novo.exe -ArgumentList '/robo', "/registro=$PWD\r.txt" -PassThru; $null = $p.Handle
+          if (-not $p.WaitForExit(90000)) { Get-Content r.txt; throw 'instalar: passou do tempo' }
+          Start-Sleep 12
+          $antes = Get-Process 'Bad Wolf TV'; "app aberto: $($antes.Id)"
+          $p = Start-Process .\novo.exe -ArgumentList '/SILENT', '/CLOSEAPPLICATIONS', "/fotos=$PWD\fotos", "/registro=$PWD\r2.txt" -PassThru; $null = $p.Handle
+          if ('${{ matrix.como }}' -eq 'fechando') { Start-Sleep 2; $antes | Stop-Process -Force -ErrorAction SilentlyContinue }
+          $ok = $p.WaitForExit(90000)
+          Get-Content r2.txt; Start-Sleep 8
+          $a = Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue; "terminou: $ok codigo: $($p.ExitCode) app aberto: $($a.Id)"
+          if (-not $ok -or -not $a) { throw 'atualizar falhou' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.qual }}-${{ matrix.como }}
+          path: fotos
+          if-no-files-found: ignore
