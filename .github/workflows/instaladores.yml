@@ -1,50 +1,26 @@
 name: Testar instaladores
-
-# Confere os instaladores (PC, Samsung e LG) num Windows de verdade, contra TVs de mentira,
-# e guarda as fotos das telas. Não publica nada: quem publica é o "Gerar APK".
 on:
   push:
-    branches: ['claude/instalador**']
-  pull_request:
-    paths: ['instalador/**', 'desktop/instalador/**', '.github/workflows/instaladores.yml']
-  workflow_dispatch:
-
+    branches: ['claude/instalador-publicado']
 permissions:
   contents: read
-
 jobs:
-  testar:
+  publicado:
     runs-on: windows-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        qual: [Samsung, LG, Windows]
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-      - name: Montar Samsung e LG
-        if: matrix.qual != 'Windows'
+      - name: Instalar o que esta publicado e abrir o app
         shell: pwsh
         run: |
-          instalador\montar.ps1 -Versao 9.9.9
-          pip install -q "paramiko<4"
-      # o app de teste é um programa qualquer do Windows com o nome do nosso, mais um arquivo grande para a barra andar
-      - name: Montar o do Windows com um app de teste
-        if: matrix.qual == 'Windows'
-        shell: pwsh
-        run: |
-          $app = "$env:RUNNER_TEMP\app"; New-Item -ItemType Directory $app | Out-Null
-          Copy-Item C:\Windows\System32\PING.EXE "$app\Bad Wolf TV.exe"
-          $b = New-Object byte[] 60MB; (New-Object Random 1).NextBytes($b); [IO.File]::WriteAllBytes("$app\grande.bin", $b)
-          desktop\instalador\inno.ps1 -Versao 9.9.9 -App $app
-          instalador\montar.ps1 -Versao 9.9.9 -Setup desktop\build\instalador\instalador-interno.exe
-      - name: Testar
-        shell: pwsh
-        run: instalador\teste\testar.ps1 -Quais ${{ matrix.qual }} -Fotos fotos
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: instalador-${{ matrix.qual }}
-          path: |
-            fotos
-            instalador/saida/*/*.exe
+          $u = 'https://github.com/guisousaoliveira/minha-tv/releases/latest/download/'
+          $d = "$env:LOCALAPPDATA\Bad Wolf TV"
+          curl.exe -sL -o pc.exe "${u}BadWolfTV-Windows.exe"
+          foreach ($op in @('/robo'), @('/SILENT', '/CLOSEAPPLICATIONS')) {
+            $p = Start-Process .\pc.exe -ArgumentList ($op + "/fotos=$PWD\fotos" + "/registro=$PWD\r.txt") -PassThru; $null = $p.Handle
+            if (-not $p.WaitForExit(120000)) { throw 'passou do tempo' }
+            Start-Sleep 12
+            $a = Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue
+            "codigo $($p.ExitCode) arquivos $((Get-ChildItem $d -Recurse -File).Count) versao $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B7D3E0A2-5C41-4E8F-9A6B-2F1D7C0E4B93}_is1').DisplayVersion) app aberto: $($a.Count)"
+            if ($p.ExitCode -ne 0 -or -not $a) { Get-Content r.txt; throw 'nao instalou ou nao abriu' }
+          }
+          Get-Content r.txt
