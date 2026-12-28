@@ -1,13 +1,20 @@
 /*
  * Servidor de mentira para ver as telas sem chave nenhuma: catálogo e TMDB inventados (capas desenhadas na hora).
+ * Com TMDB_REAL=1 as fichas, capas e logos vêm do TMDB de verdade (chave do build) e só o catálogo é inventado.
  * Uso: preparar(page) antes de abrir a página. O vídeo é um padrão de cores.
  */
 const { execFileSync, execFile } = require("child_process"), fs = require("fs"), os = require("os"), path = require("path");
 /** Vídeo de teste de 2 min (só para ver a barra do player andando). */
 let video = null;
-const fazerVideo = () => { if (video) return video; const f = path.join(os.tmpdir(), "bw-teste.webm"); if (!fs.existsSync(f)) execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=120", "-c:v", "libvpx", "-b:v", "200k", "-deadline", "realtime", f]); return (video = fs.readFileSync(f)); };
+const fazerVideo = () => { if (video) return video; const f = path.join(os.tmpdir(), "bw-teste.webm"); if (!fs.existsSync(f)) try { execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=120", "-c:v", "libvpx", "-b:v", "200k", "-deadline", "realtime", f]); } catch (e) { return (video = Buffer.alloc(1)); } return (video = fs.readFileSync(f)); };
 const cor = (n) => "hsl(" + ((n * 67) % 360) + ",45%,32%)";
 const svg = (w, h, n, t) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${cor(n)}"/><stop offset="1" stop-color="${cor(n + 3)}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><text x="50%" y="52%" fill="#fff" font-family="Arial" font-weight="700" font-size="${w / 9}" text-anchor="middle">${t}</text></svg>`;
+const REAL = !!process.env.TMDB_REAL;
+/** Títulos de verdade (id do TMDB) para o modo TMDB_REAL. */
+const IDS = {
+  f: [693134, 157336, 872585, 155, 27205, 603, 19995, 354912, 550, 13, 346698, 597],
+  s: [1396, 66732, 100088, 1399, 70523, 119051, 94605, 60574, 87108, 1668, 2316, 60625],
+};
 const NOMES = ["A Casa do Lago", "Fronteira Final", "O Último Trem", "Noite de Verão", "Cidade Submersa", "Os Vizinhos", "Rota 27", "Coração de Papel", "O Código Perdido", "Inverno Longo", "Duas Irmãs", "Sombra e Luz"];
 const SIN = "Depois de receber uma carta sem remetente, uma família volta para a cidade onde tudo começou e descobre que ninguém ali contou a verdade sobre o que aconteceu naquele verão. Agora eles têm uma noite para ir embora.";
 const titulo = (i, tipo) => ({ id: 1000 + i, media_type: tipo, [tipo === "tv" ? "name" : "title"]: NOMES[i % 12] + (i >= 12 ? " " + Math.floor(i / 12 + 1) : ""), poster_path: "/p" + i + ".jpg", backdrop_path: "/b" + i + ".jpg", vote_average: 6 + (i % 35) / 10, [tipo === "tv" ? "first_air_date" : "release_date"]: (2026 - (i % 9)) + "-03-10", genre_ids: [[28, 12], [35], [18, 53], [16, 10751]][i % 4], overview: SIN });
@@ -31,7 +38,7 @@ const guia = {}; canais.forEach((c) => { if (c.id % 7) guia[c.id] = [0, 1, 2, 3,
 const filmes = NOMES.map((n, i) => ({ id: 1 + i, t: n, a: 2026 - (i % 9), g: ["Drama", "Ação"], k: "4K", p: "https://image.tmdb.org/t/p/w342/p" + i + ".jpg", b: "b" + i + ".jpg" }));
 const series = NOMES.map((n, i) => ({ id: 101 + i, t: n, a: 2024, g: ["Comédia"], nt: 3, ne: 30, p: "https://image.tmdb.org/t/p/w342/p" + i + ".jpg", b: "b" + i + ".jpg" }));
 const fonte = (x) => [{ u: "https://exemplo.invalid/" + x + ".webm", q: "FHD" }, { u: "https://exemplo.invalid/" + x + "b.webm", q: "HD" }];
-const mapa = (ini) => { const o = {}; NOMES.forEach((_, i) => { o[1000 + i] = ini + i; }); return o; };
+const mapa = (ini) => { const o = {}; NOMES.forEach((_, i) => { o[REAL ? IDS[ini > 100 ? "s" : "f"][i] : 1000 + i] = ini + i; }); return o; };
 const eps = []; for (let t = 1; t <= 3; t++) for (let e = 1; e <= 10; e++) eps.push([t, e, { dub: fonte("e" + t + e), leg: fonte("l" + t + e) }]);
 const PARTES = {
   categorias: { canais: [{ id: "principais", nome: "Principais", ids: [1, 5, 9, 13] }, { id: "esportes", nome: "Esportes" }, { id: "geral", nome: "Variedades" }], filmes: [{ id: "drama", nome: "Drama" }], series: [{ id: "com", nome: "Comédia" }] },
@@ -44,13 +51,21 @@ function catalogo(nome) {
   if (nome.indexOf("fichas/s_") === 0) { const o = {}; series.forEach((s) => { o[s.id] = { s: SIN, eps }; }); return o; }
   return PARTES[nome];
 }
+/** Troca nome e capa dos cartões inventados pelos de verdade. */
+const nomesReais = async (chave) => {
+  const um = async (tipo, id, c) => { const d = await (await fetch("https://api.themoviedb.org/3/" + tipo + "/" + id + "?language=pt-BR&api_key=" + chave)).json(); c.t = d.title || d.name || c.t; if (d.poster_path) c.p = "https://image.tmdb.org/t/p/w342" + d.poster_path; if (d.backdrop_path) c.b = d.backdrop_path.slice(1); c.a = +(d.release_date || d.first_air_date || "2020").slice(0, 4); };
+  await Promise.all(filmes.map((c, i) => um("movie", IDS.f[i], c)).concat(series.map((c, i) => um("tv", IDS.s[i], c))));
+};
+let nomes = null;
 exports.preparar = async (page, o) => {
   o = o || {};
   fazerVideo();
+  if (REAL && o.chaveTmdb) await (nomes = nomes || nomesReais(o.chaveTmdb));
   const json = (r, d) => r.fulfill({ status: d ? 200 : 404, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify(d || {}) });
   await page.route((u) => u.protocol.indexOf("http") === 0 && u.hostname !== "localhost", (r) => {
     const u = new URL(r.request().url());
     if (u.hostname === "badwolf.pages.dev") return json(r, catalogo(decodeURIComponent(u.pathname).replace(/^.*\/app\/v2\//, "").replace(".json", "")));
+    if (REAL && (u.hostname === "api.themoviedb.org" || (u.hostname === "image.tmdb.org" && !/\/[pbc]\d{1,3}\.jpg$/.test(u.pathname)))) return r.continue();
     if (u.hostname === "api.themoviedb.org") return o.semTmdb ? r.abort() : json(r, tmdb(u));
     if (u.hostname === "image.tmdb.org") {
       const m = /\/(w\d+|original)\/([a-z]+)(\d+)/.exec(u.pathname), k = m[2], n = +m[3];

@@ -1607,7 +1607,8 @@ function TelaDetalhes(t, card) {
     epsBox.appendChild(h("div.sec", null, ["Episódios", h("small.qtd"), h("span.dir", { text: d && d.proximo ? "Próximo: " + d.proximo : "" })]));
     if (temps.length > 1) {
       const tira = rola("x", "tira", { folga: 60 });
-      tira._miolo.style.padding = "14px 48px 0";
+      tira._miolo.style.padding = "14px 48px 16px"; // espaço embaixo para o brilho do foco
+      tira.style.marginBottom = "-16px";
       const lin = h("div.linha.lembra", null, tira);
       temps.forEach((n) => {
         const el = pilula(n === 0 ? "Extras" : "Temporada " + n, n === temp, () => {

@@ -1,6 +1,7 @@
 /*
  * Abre o app no navegador como se fosse a TV, anda com as setas e guarda uma foto de cada tela.
  *   node teste/telas.cjs [pasta dos prints]              dados de mentira (teste/falso.cjs)
+ *   TMDB_REAL=1 node teste/telas.cjs [pasta]             capas e fichas de verdade, catálogo de mentira
  *   REAL=1 node teste/telas.cjs [pasta]                  catálogo e TMDB de verdade (as chaves vêm do build)
  * Sai com erro se o app der algum erro de JavaScript.
  */
@@ -10,6 +11,7 @@ const path = require("path"), fs = require("fs"), http = require("http");
 const saida = path.resolve(process.argv[2] || "prints");
 const DIST = path.join(__dirname, "..", process.env.SAMSUNG ? "dist-samsung" : "dist");
 const REAL = !!process.env.REAL;
+const cfg = JSON.parse(/\{.*\}/.exec(fs.readFileSync(path.join(DIST, "config.js"), "utf8"))[0]);
 const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "image/png", woff2: "font/woff2", json: "application/json" };
 (async () => {
   fs.mkdirSync(saida, { recursive: true });
@@ -28,11 +30,11 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
     if (process.env.SO && process.env.SO.indexOf(letra) < 0) return;
     const page = await (await nav.newContext({ viewport: { width: 1920, height: 1080 } })).newPage();
     page.on("pageerror", (e) => erros.push(letra + ": " + e.message + "\n" + (e.stack || "").split("\n").slice(1, 4).join("\n")));
-    if (!REAL) await require("./falso.cjs").preparar(page, { semTmdb: !!process.env.SEM_TMDB });
+    if (!REAL) await require("./falso.cjs").preparar(page, { semTmdb: !!process.env.SEM_TMDB, chaveTmdb: cfg.tmdb });
     let n = 0;
     const ir = async (s) => { for (const k of s.split(" ")) { await page.keyboard.press(T[k] || k); await page.waitForTimeout(140); } };
     const foto = async (nome, ms, real) => {
-      await page.waitForTimeout((REAL && real) || ms || 800);
+      await page.waitForTimeout((REAL && real) || (process.env.TMDB_REAL && real && Math.min(real, 5000)) || ms || 800);
       await page.screenshot({ path: path.join(saida, letra + String(++n).padStart(2, "0") + "-" + nome + ".jpg"), type: "jpeg", quality: 82 });
       console.log(letra + " " + nome + " | foco: " + await page.evaluate(() => { const f = window.BadWolf.Foco.atual; return f ? f.className + " “" + (f.getAttribute("aria-label") || f.textContent).slice(0, 40) + "”" : "-"; }));
     };

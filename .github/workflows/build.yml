@@ -150,7 +150,7 @@ jobs:
             webos/samsung/instalador/BadWolfTV-Samsung-Instalador.cmd
             webos-esportes/BadWolfEsportes-LG.ipk
 
-  # O app da LG/Samsung aberto num navegador, com o catálogo de verdade: prints de todas as telas
+  # O app da LG/Samsung aberto num navegador, prints de todas as telas
   webos-prints:
     needs: webos
     if: github.event_name != 'pull_request'
@@ -166,12 +166,13 @@ jobs:
           name: BadWolf-webOS-IPKs
       - name: Andar pelas telas
         env:
-          REAL: '1'
           CANAL: chrome
         run: |
           cd webos
           unzip -q BadWolfTV-simulador.zip -d dist
           npm install --no-save --no-audit --no-fund playwright-core@1.56.1
+          # sem o segredo BADWOLF_TOKEN o app sai sem chave: aí só o TMDB é de verdade
+          if grep -q '"token"' dist/config.js; then export REAL=1; else export TMDB_REAL=1; fi
           node teste/telas.cjs ../prints
       - uses: actions/upload-artifact@v4
         if: always()
