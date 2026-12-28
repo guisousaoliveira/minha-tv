@@ -7,12 +7,12 @@ permissions:
 jobs:
   publicado:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
         qual: [publicado, corrigido]
-        como: [aberto, fechando]
+        como: [a, b, c, d, e]
     steps:
       - uses: actions/checkout@v4
       - name: Pegar o publicado e, se for o caso, trocar so as telas
@@ -32,16 +32,20 @@ jobs:
           $p = Start-Process .\novo.exe -ArgumentList '/robo', "/registro=$PWD\r.txt" -PassThru; $null = $p.Handle
           if (-not $p.WaitForExit(90000)) { Get-Content r.txt; throw 'instalar: passou do tempo' }
           Start-Sleep 12
-          $antes = Get-Process 'Bad Wolf TV'; "app aberto: $($antes.Id)"
-          $p = Start-Process .\novo.exe -ArgumentList '/SILENT', '/CLOSEAPPLICATIONS', "/fotos=$PWD\fotos", "/registro=$PWD\r2.txt" -PassThru; $null = $p.Handle
-          if ('${{ matrix.como }}' -eq 'fechando') { Start-Sleep 2; $antes | Stop-Process -Force -ErrorAction SilentlyContinue }
-          $ok = $p.WaitForExit(90000)
-          Get-Content r2.txt; Start-Sleep 8
-          $a = Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue; "terminou: $ok codigo: $($p.ExitCode) app aberto: $($a.Id)"
-          if (-not $ok -or -not $a) { throw 'atualizar falhou' }
+          $falhas = 0
+          1..8 | ForEach-Object {
+            $n = $_; $antes = Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue
+            $p = Start-Process .\novo.exe -ArgumentList '/SILENT', '/CLOSEAPPLICATIONS', "/fotos=$PWD\fotos$n", "/registro=$PWD\r$n.txt" -PassThru; $null = $p.Handle
+            $ok = $p.WaitForExit(40000)
+            "vez $n abertos antes: $($antes.Count) terminou: $ok | " + ((Get-Content "r$n.txt" -ErrorAction SilentlyContinue) -join ' / ')
+            if (-not $ok) { $falhas++; $p.Kill(); Get-Process 'Bad Wolf TV' -ErrorAction SilentlyContinue | Format-Table Id, HasExited, Path | Out-String }
+            Start-Sleep 5
+          }
+          "FALHAS: $falhas de 8"
+          if ($falhas) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ${{ matrix.qual }}-${{ matrix.como }}
-          path: fotos
+          path: fotos*
           if-no-files-found: ignore
