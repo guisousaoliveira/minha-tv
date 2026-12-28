@@ -54,7 +54,7 @@ namespace BadWolf.Instalador
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             Icon = Figura("icone.ico");
 
-            var tudo = new Canvas { ClipToBounds = true, Width = Largura, Height = Altura };
+            var tudo = new Canvas { ClipToBounds = true, Width = Largura, Height = Altura, Background = Brushes.Black };
             Por(tudo, redemoinho, 270 - Largura / 2, Altura / 2 - 500);
             // o lado do texto escurece aos poucos, para os riscos nunca atrapalharem a leitura
             var sombra = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
@@ -78,6 +78,7 @@ namespace BadWolf.Instalador
             Content = tudo;
 
             MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+            if (Op.Valor("filme") != null) Loaded += (s, e) => Filmar(Op.Valor("filme"));
             SourceInitialized += (s, e) =>
             {
                 var redondo = 2; // cantos arredondados do Windows 11; no 10 não faz nada
@@ -260,7 +261,7 @@ namespace BadWolf.Instalador
         // desenho dos botões (o do Windows é cinza com borda)
         static readonly ControlTemplate Molde = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate TargetType='Button' xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
-            "<Border x:Name='f' Background='{TemplateBinding Background}' CornerRadius='6' Padding='{TemplateBinding Padding}' BorderThickness='1.5' BorderBrush='Transparent'>" +
+            "<Border x:Name='f' Background='{TemplateBinding Background}' CornerRadius='6' Padding='{TemplateBinding Padding}' >" +
             "<ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/></Border>" +
             "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='f' Property='Opacity' Value='0.82'/></Trigger>" +
             "<Trigger Property='IsPressed' Value='True'><Setter TargetName='f' Property='Opacity' Value='0.6'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
@@ -315,6 +316,23 @@ namespace BadWolf.Instalador
             Responder(p.Botao == null ? Acao.Opcao : Acao.Botao);
         }
         int telas;
+
+        /// <summary>/filme=pasta: a janela quadro a quadro, com a hora no nome, para montar um vídeo.</summary>
+        void Filmar(string pasta)
+        {
+            Directory.CreateDirectory(pasta);
+            var relogio = System.Diagnostics.Stopwatch.StartNew();
+            var t = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+            t.Tick += (s, e) =>
+            {
+                var foto = new RenderTargetBitmap((int)Largura, (int)Altura, 96, 96, PixelFormats.Pbgra32);
+                foto.Render((Visual)Content);
+                var j = new JpegBitmapEncoder { QualityLevel = 92 };
+                j.Frames.Add(BitmapFrame.Create(foto));
+                using (var f = File.Create(System.IO.Path.Combine(pasta, $"{relogio.ElapsedMilliseconds:000000}.jpg"))) j.Save(f);
+            };
+            t.Start();
+        }
 
         void Fotografar()
         {

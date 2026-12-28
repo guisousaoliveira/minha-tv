@@ -9,14 +9,14 @@ namespace BadWolf.Instalador
     {
         struct Risco { public double Angulo, Raio, Tamanho, Vel, Forca; public int Grossura; public bool Ciano; }
 
-        const int Niveis = 24, Partes = 7;
+        const int Niveis = 32, Partes = 9;
         const double Dentro = 58, Fora = 430, Torcao = 0.62;
 
         readonly DrawingVisual fundo = new DrawingVisual(), luz = new DrawingVisual();
         readonly Random sorte = new Random(7);
-        readonly Risco[] riscos = new Risco[95];
+        readonly Risco[] riscos = new Risco[120];
         readonly Pen[,] branco = new Pen[3, Niveis], ciano = new Pen[3, Niveis], brilho = new Pen[3, Niveis];
-        readonly bool parado = !SystemParameters.ClientAreaAnimation;
+        readonly bool parado = !SystemParameters.ClientAreaAnimation && Op.Valor("fotos") == null; // quem desligou as animações do Windows vê parado
         readonly double intervalo = (RenderCapability.Tier >> 16) == 0 ? 40 : 15; // sem placa de vídeo: menos quadros
         TimeSpan ultimo;
         double ritmo = 1;
@@ -45,7 +45,7 @@ namespace BadWolf.Instalador
 
         static Pen Caneta(Color c, double g)
         {
-            var p = new Pen(new SolidColorBrush(c), g) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var p = new Pen(new SolidColorBrush(c), g);
             p.Freeze();
             return p;
         }
@@ -56,7 +56,7 @@ namespace BadWolf.Instalador
             Raio = Dentro + sorte.NextDouble() * 30,
             Tamanho = 0.10 + sorte.NextDouble() * 0.22,
             Vel = 0.16 + sorte.NextDouble() * 0.30,
-            Forca = Math.Pow(sorte.NextDouble(), 1.6) * 0.9 + 0.1,
+            Forca = i % 16 == 5 ? 0.8 : Math.Pow(sorte.NextDouble(), 1.2) * 0.85 + 0.15,
             Grossura = sorte.Next(10) < 6 ? 0 : sorte.Next(10) < 7 ? 1 : 2,
             Ciano = i % 16 == 5,
         };
@@ -130,7 +130,7 @@ namespace BadWolf.Instalador
                         var n = (int)(vida * r.Forca * p / Partes * Niveis) - 1;
                         if (n >= 0)
                         {
-                            if (r.Forca > 0.55 && n > 6) d.DrawLine(brilho[r.Grossura, n], antes, ponto);
+                            if (r.Forca > 0.55 && n > 8) d.DrawLine(brilho[r.Grossura, n], antes, ponto);
                             d.DrawLine(canetas[r.Grossura, n], antes, ponto);
                         }
                         antes = ponto;

@@ -84,19 +84,13 @@ jobs:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: ./gradlew --no-daemon :desktop:test :desktop:createDistributable
 
-      # instalador próprio (Inno Setup): telas do Bad Wolf TV e "Você quer instalar por cima?"
+      # o Inno Setup copia os arquivos, escondido; as telas são o programa em instalador/
       - name: Instalador do Windows
         shell: pwsh
-        env:
-          APP_VERSION: 1.0.${{ github.run_number }}
         run: |
-          $is = "$env:RUNNER_TEMP\innosetup.exe"
-          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe" -OutFile $is
-          if ((Get-FileHash $is -Algorithm SHA256).Hash -ne "9C73C3BAE7ED48D44112A0F48E66742C00090BDB5BEF71D9D3C056C66E97B732") { throw "Inno Setup baixado não confere" }
-          Start-Process $is -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER", "/DIR=$env:RUNNER_TEMP\inno" -Wait
-          & "$env:RUNNER_TEMP\inno\ISCC.exe" /Q "/DAppVersion=$env:APP_VERSION" desktop\instalador\BadWolfTV.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item desktop\build\instalador\BadWolfTV-Windows.exe BadWolfTV-Windows.exe
+          desktop\instalador\inno.ps1 -Versao "1.0.${{ github.run_number }}"
+          instalador\montar.ps1 -Versao "1.0.${{ github.run_number }}" -Setup desktop\build\instalador\instalador-interno.exe
+          Copy-Item instalador\saida\Windows\BadWolfTV-Windows.exe BadWolfTV-Windows.exe
 
       - uses: actions/upload-artifact@v4
         with:
@@ -178,24 +172,40 @@ jobs:
           name: previa-lg-samsung
           path: prints/
 
-  # O instalador da Samsung num Windows de verdade, até onde dá sem uma TV
-  samsung-instalador:
+  # Instaladores da Samsung e da LG, testados com o app desta versão contra TVs de mentira
+  instaladores-tv:
     needs: webos
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: BadWolf-webOS-IPKs
-      - name: Baixar a ferramenta, procurar TVs e assinar o app
-        shell: cmd
-        env:
-          BW_TESTE: '1'
+      - name: Montar
+        shell: pwsh
         run: |
-          copy webos\BadWolfTV-Samsung.wgt webos\samsung\instalador\
-          call webos\samsung\instalador\BadWolfTV-Samsung-Instalador.cmd
-          exit /b %errorlevel%
+          instalador\montar.ps1 -Versao "1.0.${{ github.run_number }}"
+          pip install -q "paramiko<4"
+      - name: Testar
+        shell: pwsh
+        run: instalador\teste\testar.ps1 -Quais Samsung,LG -Fotos fotos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instaladores-tv
+          path: |
+            fotos
+            instalador/saida/*/*.exe
+      - name: Juntar os instaladores ao release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          files: |
+            instalador/saida/Samsung/BadWolfTV-Samsung-Instalador.exe
+            instalador/saida/LG/BadWolfTV-LG-Instalador.exe
 
   preview:
     needs: build
