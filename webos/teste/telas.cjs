@@ -23,6 +23,9 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
   }).listen(0);
   // como na TV: o app instalado fala com qualquer servidor e o vídeo toca sem clique
   const nav = await chromium.launch(Object.assign({ args: ["--disable-web-security", "--autoplay-policy=no-user-gesture-required"] }, process.env.CANAL ? { channel: process.env.CANAL } : {}));
+  // Sem a chave no build, o teste lê o catálogo de verdade se identificando como o app Android (mesma linha do :core)
+  const UA_APP = (/UA = "([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, "../../core/src/main/kotlin/dev/guisousa/minhatv/core/CatalogoCore.kt"), "utf8")) || [])[1];
+  const semChave = REAL && !cfg.token;
   const erros = [];
   const T = { C: "ArrowUp", B: "ArrowDown", E: "ArrowLeft", D: "ArrowRight", OK: "Enter", V: "Escape" };
   /** Cada roteiro roda na sua página, todos ao mesmo tempo. */
@@ -30,6 +33,8 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
     if (process.env.SO && process.env.SO.indexOf(letra) < 0) return;
     const page = await (await nav.newContext({ viewport: { width: 1920, height: 1080 } })).newPage();
     page.on("pageerror", (e) => erros.push(letra + ": " + e.message + "\n" + (e.stack || "").split("\n").slice(1, 4).join("\n")));
+    if (semChave) await page.route(/^https:\/\/badwolf\.pages\.dev\/teste\/app\/v2\//, (r) =>
+      r.continue({ url: r.request().url().replace("/teste/app/", "/app/"), headers: Object.assign({}, r.request().headers(), { "user-agent": UA_APP }) }));
     if (!REAL) await require("./falso.cjs").preparar(page, { semTmdb: !!process.env.SEM_TMDB, chaveTmdb: cfg.tmdb });
     let n = 0;
     const ir = async (s) => { for (const k of s.split(" ")) { await page.keyboard.press(T[k] || k); await page.waitForTimeout(140); } };
@@ -41,7 +46,7 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
     const aba = async (id) => { await page.evaluate((i) => { const b = window.BadWolf; while (b.Telas.pilha.length > 1) b.Telas.voltar(); b.Foco.definir(b.Nav.item(i)); }, id); await page.waitForTimeout(700); };
     // Samsung: o mínimo do sistema dela para o app achar que está na TV
     if (process.env.SAMSUNG) await page.addInitScript(() => { window.teclasPedidas = []; window.tizen = { tvinputdevice: { registerKey: (k) => window.teclasPedidas.push(k) }, application: { getCurrentApplication: () => ({ exit: () => { window.saiu = true; } }) } }; });
-    await page.addInitScript((o) => { if (o.t) localStorage.setItem("bw.token", JSON.stringify(o.t)); if (o.v) localStorage.setItem("bw.viu_conta", "1"); }, { t: REAL ? "" : "teste", v: letra !== "a" });
+    await page.addInitScript((o) => { if (o.t) localStorage.setItem("bw.token", JSON.stringify(o.t)); if (o.v) localStorage.setItem("bw.viu_conta", "1"); }, { t: REAL && !semChave ? "" : "teste", v: letra !== "a" });
     await page.goto("http://localhost:" + srv.address().port + "/");
     try {
       await page.waitForFunction(() => window.BadWolf && window.BadWolf.Nav.el, null, { timeout: 70000 }).catch(async () => {
