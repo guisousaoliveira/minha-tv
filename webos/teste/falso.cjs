@@ -25,7 +25,7 @@ function tmdb(u) {
   if ((m = /^\/tv\/(\d+)\/season\/(\d+)/.exec(p))) return { episodes: Array.from({ length: 10 }, (_, i) => ({ episode_number: i + 1, name: "O começo do fim, parte " + (i + 1), overview: SIN, still_path: "/s" + (i + 1) + ".jpg", runtime: 48 })) };
   if ((m = /^\/(movie|tv)\/(\d+)$/.exec(p))) {
     const i = +m[2] - 1000, e = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => ({ name: ["Ana Prado", "Caio Reis", "Lia Moura", "Téo Lins"][n % 4], character: "Personagem " + n, roles: [{ character: "Personagem " + n }], profile_path: n % 5 === 4 ? null : "/a" + n + ".jpg" }));
-    return Object.assign(titulo(i, m[1]), { runtime: 131, number_of_seasons: 3, genres: [{ name: "Drama" }, { name: "Suspense" }], credits: { cast: e }, aggregate_credits: { cast: e }, images: { logos: [{ iso_639_1: "pt", file_path: "/logo" + m[2] + ".png" }], backdrops: [] },
+    return Object.assign(titulo(i, m[1]), { runtime: 131, number_of_seasons: 3, videos: { results: [{ site: "YouTube", type: "Trailer", official: true, key: "abc123" }] }, genres: [{ name: "Drama" }, { name: "Suspense" }], credits: { cast: e }, aggregate_credits: { cast: e }, images: { logos: [{ iso_639_1: "pt", file_path: "/logo" + m[2] + ".png" }], backdrops: [] },
       release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ type: 3, certification: "14" }] }] }, content_ratings: { results: [{ iso_3166_1: "BR", rating: "16" }] }, networks: [{ name: "Rede Um" }], recommendations: { results: Array.from({ length: 12 }, (_, x) => titulo(x + 20, m[1])) } });
   }
   const pag = +(u.searchParams.get("page") || 1), base = (pag - 1) * 20 + (p.length % 7);
@@ -56,6 +56,35 @@ const nomesReais = async (chave) => {
   const um = async (tipo, id, c) => { const d = await (await fetch("https://api.themoviedb.org/3/" + tipo + "/" + id + "?language=pt-BR&api_key=" + chave)).json(); c.t = d.title || d.name || c.t; if (d.poster_path) c.p = "https://image.tmdb.org/t/p/w342" + d.poster_path; if (d.backdrop_path) c.b = d.backdrop_path.slice(1); c.a = +(d.release_date || d.first_air_date || "2020").slice(0, 4); };
   await Promise.all(filmes.map((c, i) => um("movie", IDS.f[i], c)).concat(series.map((c, i) => um("tv", IDS.s[i], c))));
 };
+/** Supabase de mentira (só o que a sincronização usa): tabelas na memória, com os filtros eq, is.null, lte e gte. */
+const conta = { user_id: "u-teste", watch_progress: [], user_lists: [], profiles: [{ user_id: "u-teste", username: "Teste" }], pedidos: [] };
+exports.conta = conta;
+function supabase(r, u) {
+  const q = r.request(), met = q.method(), cab = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+  const resp = (st, d) => r.fulfill({ status: st, headers: cab, contentType: "application/json", body: d === undefined ? "" : JSON.stringify(d) });
+  if (met === "OPTIONS") return resp(200);
+  if (u.pathname.indexOf("/auth/v1/") === 0) return u.pathname.indexOf("logout") > 0 ? resp(204) : resp(200, { access_token: "novo", refresh_token: "r2", expires_in: 3600, user: { id: conta.user_id } });
+  const tab = conta[u.pathname.split("/").pop()];
+  conta.pedidos.push(met + " " + u.pathname.split("/").pop());
+  const passa = (l) => Array.from(u.searchParams).every(([k, v]) => {
+    if (["select", "order", "limit"].indexOf(k) >= 0) return true;
+    const x = l[k];
+    if (v === "is.null") return x == null;
+    const i = v.indexOf("."), op = v.slice(0, i), val = v.slice(i + 1);
+    if (op === "eq") return String(x) === val;
+    const a = isNaN(+val) ? Date.parse(x) : +x, b = isNaN(+val) ? Date.parse(val) : +val;
+    return op === "lte" ? a <= b : a >= b;
+  });
+  if (met === "GET") return resp(200, tab.filter(passa));
+  if (met === "POST") { const b = JSON.parse(q.postData()); tab.push(Object.assign({ id: "n" + Math.random(), created_at: new Date().toISOString() }, b)); return resp(201); }
+  if (met === "PATCH") { tab.filter(passa).forEach((l) => Object.assign(l, JSON.parse(q.postData()))); return resp(204); }
+  const fica = tab.filter((l) => !passa(l));
+  tab.length = 0; fica.forEach((l) => tab.push(l));
+  return resp(204);
+}
+/** Jogos: a ESPN recusa o navegador de teste, mas responde ao curl. */
+const espn = (r, u) => new Promise((ok) => execFile("curl", ["-s", "-f", "-m", "15", u.href], { maxBuffer: 5e7, encoding: "buffer" }, (e, b) => ok(e ? r.abort() : r.fulfill({ body: b, headers: { "access-control-allow-origin": "*" }, contentType: /scoreboard/.test(u.pathname) ? "application/json" : "image/png" }))));
+exports.jogos = (page) => page.route(/espn/, (r) => espn(r, new URL(r.request().url())));
 let nomes = null;
 exports.preparar = async (page, o) => {
   o = o || {};
@@ -73,8 +102,10 @@ exports.preparar = async (page, o) => {
       const [w, h] = k === "p" ? [342, 513] : k === "a" ? [185, 278] : k === "c" ? [300, 170] : [1280, 720];
       return r.fulfill({ contentType: "image/svg+xml", headers: { "access-control-allow-origin": "*" }, body: svg(w, h, n, k === "p" ? NOMES[n % 12].slice(0, 12) : k === "c" ? "TV " + n : "") });
     }
-    if (u.hostname.indexOf("espn") >= 0) return new Promise((ok) => execFile("curl", ["-s", "-f", "-m", "15", u.href], { maxBuffer: 5e7, encoding: "buffer" }, (e, b) => ok(e ? r.abort() : r.fulfill({ body: b, headers: { "access-control-allow-origin": "*" }, contentType: /scoreboard/.test(u.pathname) ? "application/json" : "image/png" }))));
+    if (u.hostname.indexOf("espn") >= 0) return espn(r, u);
+    if (/supabase\.co$/.test(u.hostname)) return supabase(r, u);
     if (u.hostname === "exemplo.invalid") {
+      if (u.pathname.indexOf("/quebrado") === 0) return r.fulfill({ status: 404, body: "" });
       const v = fazerVideo(), m = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range || ""), a = m ? +m[1] : 0, z = m && m[2] ? +m[2] : v.length - 1;
       return r.fulfill({ status: m ? 206 : 200, body: v.slice(a, z + 1), contentType: "video/webm", headers: Object.assign({ "accept-ranges": "bytes" }, m ? { "content-range": "bytes " + a + "-" + z + "/" + v.length } : {}) });
     }

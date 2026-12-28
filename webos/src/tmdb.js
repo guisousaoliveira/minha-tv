@@ -126,8 +126,8 @@ export const Tmdb = {
     return memo("d:" + tipo + id, 6 * HORA, async () => {
       const tv = tipo === "tv";
       const o = await pedir("/" + tipo + "/" + id + "?append_to_response=" +
-        (tv ? "aggregate_credits,images,content_ratings,recommendations" : "credits,images,release_dates,recommendations") +
-        "&include_image_language=pt,en,null");
+        (tv ? "aggregate_credits,images,videos,content_ratings,recommendations" : "credits,images,videos,release_dates,recommendations") +
+        "&include_image_language=pt,en,null&include_video_language=pt,en,null");
       let sinopse = o.overview || "", ingles = false;
       if (!sinopse) {
         try { sinopse = (await pedir("/" + tipo + "/" + id + "?language=en-US")).overview || ""; ingles = !!sinopse; } catch (e) { /* fica sem */ }
@@ -138,12 +138,16 @@ export const Tmdb = {
         ? o.backdrop_path : (limpos[0] ? limpos[0].file_path : o.backdrop_path);
       const cast = ((tv ? o.aggregate_credits : o.credits) || {}).cast || [];
       const data = o.release_date || o.first_air_date || null;
+      // trailer oficial; senão qualquer trailer, senão teaser
+      const vids = ((o.videos && o.videos.results) || []).filter((v) => v.site === "YouTube" && v.key);
+      const trailer = vids.filter((v) => v.type === "Trailer" && v.official)[0] || vids.filter((v) => v.type === "Trailer")[0] || vids.filter((v) => v.type === "Teaser")[0];
       const prox = o.next_episode_to_air;
       return {
         id, tipo, sinopse, ingles, fundo, logo: escolherLogo(im.logos), nota: o.vote_average || 0,
         data, ano: data ? data.slice(0, 4) : null, duracao: o.runtime || 0, temporadas: o.number_of_seasons || 0,
         generos: (o.genres || []).map((g) => g.name), classificacao: classificacaoBr(o),
         elenco: cast.slice(0, 20).map((p) => ({ nome: p.name, papel: (tv ? (p.roles && p.roles[0] && p.roles[0].character) : p.character) || "", foto: p.profile_path })),
+        trailer: trailer ? trailer.key : null,
         recomendacoes: itens(o.recommendations && o.recommendations.results, tipo).filter((x) => x.poster),
         emissora: o.networks && o.networks[0] ? o.networks[0].name : null,
         proximo: prox && prox.season_number ? "T" + prox.season_number + " E" + prox.episode_number : null,

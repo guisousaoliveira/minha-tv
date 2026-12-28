@@ -35,7 +35,7 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
     page.on("pageerror", (e) => erros.push(letra + ": " + e.message + "\n" + (e.stack || "").split("\n").slice(1, 4).join("\n")));
     if (semChave) await page.route(/^https:\/\/badwolf\.pages\.dev\/teste\/app\/v2\//, (r) =>
       r.continue({ url: r.request().url().replace("/teste/app/", "/app/"), headers: Object.assign({}, r.request().headers(), { "user-agent": UA_APP }) }));
-    if (!REAL) await require("./falso.cjs").preparar(page, { semTmdb: !!process.env.SEM_TMDB, chaveTmdb: cfg.tmdb });
+    if (!REAL) await require("./falso.cjs").preparar(page, { semTmdb: !!process.env.SEM_TMDB, chaveTmdb: cfg.tmdb }); else await require("./falso.cjs").jogos(page);
     let n = 0;
     const ir = async (s) => { for (const k of s.split(" ")) { await page.keyboard.press(T[k] || k); await page.waitForTimeout(140); } };
     const foto = async (nome, ms, real) => {
@@ -54,7 +54,7 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
         await foto("nao-abriu", 100);
         throw new Error("o app não abriu; na tela: " + tela);
       });
-      await f({ page, ir, foto, aba }); } catch (e) { erros.push(letra + ": " + e.message); }
+      await f({ page, ir, foto, aba }); } catch (e) { erros.push(letra + ": " + e.message); await page.screenshot({ path: path.join(saida, letra + "-ERRO.jpg"), type: "jpeg" }).catch(() => {}); }
   };
   await Promise.all([
     roteiro("a", async ({ page, ir, foto, aba }) => {
@@ -75,23 +75,38 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
       await abrir("s"); await foto("serie", 1200, 5000);
       await ir("B"); await foto("serie-temporadas"); await ir("B D"); await foto("serie-episodios", 800, 2500);
       await ir("OK"); await foto("player", 1200, 12000);
-      await ir("B"); await foto("player-botoes", 500);
-      await ir("D D OK"); await foto("player-versao", 900, 6000);
-      await ir("D OK"); await foto("player-fontes", 500);
-      await ir("V"); await ir("D D D"); await foto("player-pulo", 300);
-      await page.evaluate(() => { const b = window.BadWolf; for (let i = 0; i < 5 && b.Telas.topo().tecla; i++) b.Telas.voltar(); });
+      await ir("V"); await foto("player-fechado", 400); await ir("OK"); await ir("D OK OK"); await foto("player-mais-10", 300);
+      await page.waitForTimeout(900); await ir("B D D D"); await foto("player-barra", 250);
+      await ir("B"); await foto("player-pilulas", 900); await ir("OK"); await foto("player-episodios", 500); await ir("V");
+      const pilula = (t) => page.evaluate((x) => { const b = window.BadWolf, e = Array.from(document.querySelectorAll(".bp")).filter((n) => n.textContent === x)[0]; if (!e) throw new Error("sem a pílula " + x); b.Foco.definir(e); }, t);
+      for (const t of ["Fonte", "Tela", "Velocidade", "Dublado"]) { await ir("OK"); await pilula(t); await ir("OK"); await foto("player-" + t.toLowerCase(), 400); if (t === "Velocidade") await ir("B OK"); else if (t === "Dublado") await ir("B OK"); else await ir("V"); }
+      await foto("player-legendado", 1500, 9000); await ir("E"); await foto("player-pulo", 250); await ir("V V");
+      if (!REAL) {
+        const vel = await page.evaluate(() => document.querySelector("video").playbackRate);
+        if (vel !== 1.25) throw new Error("a velocidade não mudou: " + vel);
+        await page.waitForTimeout(800);
+        await page.evaluate(() => { const v = document.querySelector("video"); v.currentTime = v.duration - 0.4; });
+        await foto("player-proximo", 1500); await ir("OK"); await foto("player-proximo-abriu", 1500);
+        const ep = await page.evaluate(() => window.BadWolf.Player.item.ep); if (ep !== "T1 E3") throw new Error("devia estar no T1 E3, está no " + ep);
+      }
+      await page.evaluate(() => { const b = window.BadWolf; for (let i = 0; i < 6 && b.Telas.topo().tecla; i++) b.Telas.voltar(); });
       await foto("serie-voltou", 900, 2500);
       await ir("V");
       await page.evaluate(() => window.BadWolf.abrirItem({ id: 1400, tipo: "tv", titulo: "Título de fora", generos: [18], nota: 7, data: "2020-01-01", ano: "2020", sinopse: "Sinopse do título que não está no catálogo.", poster: null, fundo: null }));
       await foto("fora-do-catalogo", 1200, 4000);
     }),
-    roteiro("c", async ({ ir, foto, aba }) => {
+    roteiro("c", async ({ page, ir, foto, aba }) => {
       await aba("aovivo"); await foto("aovivo", 900, 3000);
       await ir("B D B"); await foto("canal");
       await ir("OK"); await foto("previa", 1500, 12000);
       await ir("OK"); await foto("cheia", 1000, 3000);
       await ir("B"); await foto("zap", 300); await foto("zapou", 2000, 9000);
-      await ir("D"); await foto("fontes", 500); await ir("V V"); await foto("volta", 900);
+      await ir("OK"); await foto("cheia-botoes", 400); await ir("B"); await foto("cheia-pilulas", 300); await ir("OK"); await foto("cheia-canais", 500); await ir("V");
+      if (!REAL) {
+        await page.evaluate(() => { const P = window.BadWolf.Player; P.canalAtual.f = [{ u: "https://exemplo.invalid/quebrado.webm", q: "HD" }]; P.comecar(P.canalAtual.f, true); });
+        await foto("erro", 1500); await ir("D OK"); await foto("erro-canais", 400); await ir("V"); await foto("erro-voltou", 400); await ir("OK"); await page.waitForTimeout(1200); await ir("D OK B OK"); await foto("erro-outro-canal", 1500);
+      }
+      await ir("V"); await ir("V"); await foto("volta", 900);
       await ir("V"); await foto("sem-previa", 500);
       await ir("V B B"); await foto("grupo", 900); await ir("V"); await foto("menu", 500);
     }),
@@ -109,6 +124,37 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
       await aba("lista"); await foto("lista"); await ir("B B B B"); await foto("lista-grade");
       await aba("ajustes"); await foto("ajustes"); await ir("B D B"); await foto("ajustes-linha");
       await page.evaluate(() => window.BadWolf.Nav.esquecer()); await aba("inicio"); await page.waitForTimeout(1500); await ir("B B B"); await foto("continuar", 1200, 3000);
+    }),
+    // conta: o que está no site aparece aqui, o que muda aqui vai para o site e o que foi tirado lá sai daqui
+    REAL ? null : roteiro("f", async ({ page, ir, foto, aba }) => {
+      const { conta } = require("./falso.cjs"), h = (min) => new Date(Date.now() - min * 60000).toISOString();
+      const certo = (x, t) => { if (!x) throw new Error("conta: " + t); console.log("f ok: " + t); };
+      const T = (i, tipo) => page.evaluate((o) => { const C = window.BadWolf.Cat; return String(o[1] === "tv" ? C.serieTmdb[101 + o[0]] : C.filmeTmdb[1 + o[0]]); }, [i, tipo]);
+      const [f0, f1, f2, f3, s0] = [await T(0), await T(1), await T(2), await T(3), await T(0, "tv")];
+      const wp = (id, tipo, pos, min, t, e) => ({ id: "w" + id, user_id: "u-teste", media_id: id, media_type: tipo, season: t || null, episode: e || null, playback_time: pos, duration: 6000, percentage: pos / 60, updated_at: h(min) });
+      conta.watch_progress.push(wp(f0, "movie", 1500, 5), wp(s0, "tv", 600, 3, 1, 4), wp(f1, "movie", 6000, 9));
+      conta.user_lists.push({ id: "l1", user_id: "u-teste", media_id: f2, media_type: "movie", list_type: "watchlist", created_at: h(50) });
+      const U = (f, a) => page.evaluate(f, a);
+      await U(() => { const b = window.BadWolf; localStorage.setItem("bw_conta", JSON.stringify({ access: "a", refresh: "r", expira: Date.now() + 1000, user_id: "u-teste", nome: "Teste" }));
+        b.Usuario.trocarFav("f:4"); b.Usuario.salvarProgresso("f:5", { pos: 900, dur: 5000, em: Date.now() }); return b.Nuvem.sincronizar(true); });
+      let r = await U(() => ({ p: window.BadWolf.Usuario.progresso(), v: window.BadWolf.Usuario.vistos(), f: window.BadWolf.Usuario.favs() }));
+      certo(r.p["f:1"] && r.p["f:1"].pos === 1500 && r.p["e:101:1:4"], "onde parou veio do site");
+      certo(r.v["f:2"] && !r.p["f:2"], "filme terminado no site conta como visto");
+      certo(r.f.indexOf("f:3") >= 0 && conta.user_lists.some((l) => l.media_id === f3), "Minha lista juntou os dois lados");
+      certo(conta.watch_progress.some((l) => +l.playback_time === 900), "onde parou daqui subiu");
+      await page.waitForTimeout(600); await foto("continuar-da-conta");
+      await aba("ajustes"); await foto("ajustes-conta"); await ir("B"); await foto("ajustes-conta-foco"); await ir("D D B"); await foto("ajustes-interruptor"); await ir("OK"); await foto("ajustes-interruptor-ligado");
+      await U(() => window.BadWolf.Usuario.trocarFav("f:4")); await page.waitForTimeout(500);
+      certo(!conta.user_lists.some((l) => l.media_id === f3), "tirou da lista aqui, saiu do site");
+      conta.watch_progress.splice(conta.watch_progress.findIndex((l) => l.media_id === f0), 1); conta.user_lists.splice(conta.user_lists.findIndex((l) => l.id === "l1"), 1);
+      await U(() => window.BadWolf.Nuvem.sincronizar(true));
+      r = await U(() => ({ p: window.BadWolf.Usuario.progresso(), f: window.BadWolf.Usuario.favs() }));
+      certo(!r.p["f:1"] && r.p["f:5"] && r.f.indexOf("f:3") < 0, "tirado no site, saiu daqui (o resto ficou)");
+      await U(() => { ["progresso", "vistos"].forEach((k) => localStorage.removeItem("bw." + k)); window.BadWolf.Nuvem.historicoLimpo(); }); await page.waitForTimeout(600);
+      certo(!conta.watch_progress.length, "limpar o histórico limpa a conta");
+      await U(() => window.BadWolf.Nuvem.sincronizar(true)); r = await U(() => Object.keys(window.BadWolf.Usuario.progresso()).length); certo(!r, "e nada volta");
+      await U(() => { window.BadWolf.Conta.sair(); }); await page.waitForTimeout(300);
+      certo(await U(() => !localStorage.getItem("bw.nuvem_uid")), "sair da conta esquece as anotações");
     }),
   ]);
   console.log(erros.length ? "ERROS:\n" + erros.join("\n") : "sem erros de JavaScript");

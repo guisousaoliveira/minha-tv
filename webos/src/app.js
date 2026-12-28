@@ -332,18 +332,31 @@ const Usuario = {
     const f = this.favs(); const i = f.indexOf(k);
     if (i >= 0) f.splice(i, 1); else f.unshift(k);
     store("favs", f);
+    Nuvem.favorito(k, i < 0);
     return i < 0;
   },
   progresso() { return store("progresso") || {}; },
   salvarProgresso(k, info) {
     const p = this.progresso();
-    if (info) p[k] = info; else delete p[k];
+    if (info) { p[k] = info; Nuvem.onde(k, info.pos, info.dur); } else delete p[k];
+    this.guardarProgresso(p);
+  },
+  /** Guarda os 150 mais recentes. */
+  guardarProgresso(p) {
     const ks = Object.keys(p).sort((a, b) => p[b].em - p[a].em);
     ks.slice(150).forEach((x) => delete p[x]);
     store("progresso", p);
   },
   vistos() { return store("vistos") || {}; },
-  marcarVisto(k) { const v = this.vistos(); delete v[k]; v[k] = Date.now(); store("vistos", v); },
+  marcarVisto(k) { const v = this.vistos(), novo = !v[k]; delete v[k]; v[k] = Date.now(); store("vistos", v); if (novo) Nuvem.visto(k); },
+  /** Viu até o fim: sai do "Continuar assistindo" e entra nos já assistidos (aqui e na conta). */
+  terminou(k, dur) {
+    if (this.progresso()[k]) Nuvem.onde(k, dur, dur, true);
+    this.marcarVisto(k);
+    this.salvarProgresso(k, null);
+  },
+  /** Interruptores dos Ajustes. */
+  liga(k, padrao) { const v = store(k); return v == null ? padrao : !!v; },
   /** Canais que você abriu, do mais novo para o mais velho. */
   canalAberto(id) { store("canais_rec", [id].concat((store("canais_rec") || []).filter((x) => x !== id)).slice(0, 30)); },
   canaisRecentes() { return (store("canais_rec") || []).map((id) => Cat.canalPorId[id]).filter(Boolean); },
@@ -363,7 +376,7 @@ const Usuario = {
     Object.keys(p).forEach((k) => { np[troca(k)] = p[k]; });
     store("progresso", np);
     const v = this.vistos(); const nv = {};
-    Object.keys(v).forEach((k) => { nv[troca(k)] = 1; });
+    Object.keys(v).forEach((k) => { nv[troca(k)] = v[k] > 1 ? v[k] : 1; });
     store("vistos", nv);
   },
 };
@@ -494,6 +507,7 @@ function rolarPara(cx, pos, jaFoi) {
   pos = Math.round(Math.max(0, Math.min(pos, max)));
   if (pos === cx._pos) return;
   cx._pos = pos;
+  if (cx.classList.contains("pagina")) Nav.fundo(cx);
   if (jaFoi) m.style.transition = "none";
   m.style.transform = pos ? "translate" + cx._eixo.toUpperCase() + "(" + -pos + "px)" : "";
   if (jaFoi) { m.offsetWidth; m.style.transition = ""; }
@@ -548,9 +562,10 @@ const Telas = {
   },
   /** Monta (ou só reaparece) a caixa da tela; o foco fica com quem chamou. */
   mostrarTela(tela) {
-    if (tela._caixa) { tela._caixa.style.display = ""; tela._alvo = tela.voltou ? tela.voltou() : null; return; }
+    if (tela._caixa) { tela._caixa.style.display = ""; Nav.fundo($(".pagina", tela._caixa)); tela._alvo = tela.voltou ? tela.voltou() : null; return; }
     tela._caixa = h("div.caixa");
     $("#ui").insertBefore(tela._caixa, $("#nav"));
+    Nav.fundo(null);
     tela._alvo = tela.montar(tela._caixa) || null;
   },
   tirar(tela) {
@@ -616,6 +631,27 @@ const Plataforma = {
     ["MediaPlay", "MediaPause", "MediaPlayPause", "MediaStop", "MediaFastForward", "MediaRewind", "ChannelUp", "ChannelDown"].forEach((k) => {
       try { window.tizen.tvinputdevice.registerKey(k); } catch (e) { /* esta TV não tem a tecla */ }
     });
+  },
+  /** Pedido a um serviço da TV LG (o próprio webOS oferece; em outra TV cai no [erro]). */
+  luna(uri, dados, ok, erro) {
+    const B = window.WebOSServiceBridge || window.PalmServiceBridge;
+    if (!B) { erro(); return; }
+    try {
+      const b = this._ponte = new B();
+      b.onservicecallback = (m) => { let r = {}; try { r = JSON.parse(m); } catch (e) { /* resposta vazia */ } if (r.returnValue === false || r.errorCode) erro(r); else ok(r); };
+      b.call(uri, JSON.stringify(dados));
+    } catch (e) { erro(); }
+  },
+  /** Trailer no YouTube da TV; sem ele, um QR Code para ver no celular. */
+  trailer(chave) {
+    const noCelular = () => abrirCaixa(h("div.box", null, [h("h2", { text: "Trailer" }), h("p", { text: "Aponte a câmera do celular para o código para ver o trailer." }),
+      h("div.trl", null, qrCode("https://youtu.be/" + chave)), h("div.btns.linha", null, botao("Fechar", { pri: true, ok: () => Dialogo.aberto() }))]));
+    if (!this.samsung) { this.luna("luna://com.webos.applicationManager/launch", { id: "youtube.leanback.v4", params: { contentTarget: "https://www.youtube.com/tv?v=" + chave } }, () => {}, noCelular); return; }
+    try {
+      const T = window.tizen;
+      T.application.launchAppControl(new T.ApplicationControl("http://tizen.org/appcontrol/operation/view", null, null, null,
+        [new T.ApplicationControlData("PAYLOAD", [JSON.stringify({ values: "v=" + chave })])]), "111299001912", () => {}, noCelular);
+    } catch (e) { noCelular(); }
   },
   sair() {
     try { if (window.tizen && window.tizen.application) { window.tizen.application.getCurrentApplication().exit(); return; } } catch (e) { /* tenta o outro jeito */ }
@@ -766,13 +802,31 @@ const Conta = {
     return this._deUtf8(plain);
   },
 
+  /** Acesso válido à conta (renova quando está para vencer); null sem conta ou sem internet. */
+  token() {
+    const s = this.ler();
+    if (!s) return Promise.resolve(null);
+    if (s.access && s.expira - Date.now() > 60000) return Promise.resolve(s.access);
+    // dois pedidos ao mesmo tempo usam a mesma renovação (o código de renovar só vale uma vez)
+    if (!this._renova) {
+      const fim = (v) => { this._renova = null; return v; };
+      this._renova = this.trocarRefresh(s.refresh, s.nome).then((ok) => (ok && this.ler() ? this.ler().access : null), () => null).then(fim);
+    }
+    return this._renova;
+  },
+
   async trocarRefresh(refresh, nomeDica) {
     const r = await comTempo(fetch(this.SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token", {
       method: "POST",
       headers: { apikey: this.ANON, "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refresh }),
     }), 15000, "tempo esgotado");
-    if (!r.ok) return false;
+    if (!r.ok) {
+      // a conta saiu em outro lugar ou o acesso venceu de vez: precisa entrar de novo
+      const s = this.ler();
+      if ((r.status === 400 || r.status === 401) && s && s.refresh === refresh) { this.salvar(null); toast("Sua conta saiu desta TV. Entre de novo em Ajustes.", 5000); }
+      return false;
+    }
     const o = await r.json();
     const access = o.access_token;
     const newRefresh = o.refresh_token;
@@ -801,6 +855,7 @@ const Conta = {
   sair() {
     const s = this.ler();
     this.salvar(null);
+    Nuvem.esquecer();
     if (s && s.access) {
       fetch(this.SUPABASE_URL + "/auth/v1/logout?scope=local", {
         method: "POST",
@@ -896,6 +951,210 @@ const Conta = {
   },
 };
 
+// ======================= sincronização com a conta =======================
+
+/**
+ * Onde parou, Minha lista e já assistidos na conta W4LLE: as mesmas tabelas e regras do Android (Nuvem.kt e NuvemCore).
+ * Tudo vai pelo código do TMDB; o mais recente vence. Sem conta, nada disso roda.
+ */
+const Nuvem = {
+  sincronizando: false, pend: {}, fila: Promise.resolve(),
+  FOLGA: 2000,
+  ultima() { return store("nuvem_ultima") || 0; },
+  apagarNotas() { ["uid", "favs", "ultima", "prog", "limpo", "limpar"].forEach((k) => store("nuvem_" + k, null)); },
+  /** Um pedido de cada vez: duas gravações ao mesmo tempo podiam se desfazer. */
+  naFila(oque, f) {
+    const p = this.fila.then(f);
+    this.fila = p.catch((e) => { console.log("nuvem: " + oque + " não foi agora (" + e.message + ")"); });
+    return this.fila;
+  },
+  pronto() { return Conta.conectado() && Object.keys(Cat.filmeTmdb || {}).length > 0; },
+
+  // ---------- nossa chave <-> TMDB ----------
+  item(k) {
+    const p = k.split(":"), s = p[0] !== "f";
+    if (p[0] === "c") return null;
+    const tmdb = (s ? Cat.serieTmdb : Cat.filmeTmdb)[p[1]];
+    return tmdb ? { tmdb, tipo: s ? "tv" : "movie", t: p[0] === "e" ? +p[2] : null, e: p[0] === "e" ? +p[3] : null } : null;
+  },
+  chave(o, inteira) {
+    const c = Cat.doTmdb(o.media_type, +o.media_id);
+    if (!c) return null;
+    if (o.media_type === "movie") return "f:" + c.id;
+    return !inteira && o.season != null && o.episode != null ? "e:" + c.id + ":" + o.season + ":" + o.episode : "s:" + c.id;
+  },
+  ficha(k) {
+    const p = k.split(":"), c = Cat.card(p[0] === "f" ? "f" : "s", +p[1]) || {}, m = /image\.tmdb\.org\/t\/p\/[^/]+(\/[^/?]+)/.exec(c.p || "");
+    const o = { title: c.t || "" };
+    if (m) o.poster_path = m[1];
+    return o;
+  },
+
+  // ---------- Supabase ----------
+  async pedir(metodo, caminho, corpo) {
+    const token = await Conta.token();
+    if (!token) throw new Error("sem acesso à conta");
+    const o = { method: metodo, headers: { apikey: Conta.ANON, Authorization: "Bearer " + token, Prefer: "return=minimal" } };
+    if (corpo) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(corpo); }
+    const r = await comTempo(fetch(Conta.SUPABASE_URL + "/rest/v1/" + caminho, o), 20000);
+    if (!r.ok) throw new Error(metodo + " " + caminho.split("?")[0] + ": " + r.status);
+    return metodo === "GET" ? r.json() : null;
+  },
+  eu() { return "user_id=eq." + encodeURIComponent(Conta.usuario().id); },
+  filtro(it) { return this.eu() + "&media_id=eq." + it.tmdb + (it.e != null ? "&season=eq." + it.t + "&episode=eq." + it.e : "&season=is.null&episode=is.null"); },
+
+  /** Baixa tudo da conta, aplica aqui e sobe o que só está aqui. Sem [forcar], no máximo uma vez por minuto. */
+  sincronizar(forcar) {
+    if (!this.pronto() || this.sincronizando || (!forcar && Date.now() - this.ultima() < 60000)) return Promise.resolve(false);
+    this.sincronizando = true;
+    avisarSincronia();
+    let ok = false;
+    return this.naFila("sincronização", async () => { await this.baixar(); store("nuvem_ultima", Date.now()); ok = true; })
+      .then(() => { this.sincronizando = false; avisarSincronia(); return ok; });
+  },
+  async baixar() {
+    const uid = Conta.usuario().id, dono = store("nuvem_uid"), primeira = dono !== uid;
+    if (primeira && dono) this.apagarNotas(); // trocou de conta: as anotações da outra não valem
+    await this.limpar(); // o que foi limpo aqui sem internet voltaria para a lista
+    const limpo = store("nuvem_limpo") || 0, ultima = this.ultima();
+
+    // onde parou
+    const linhas = await this.pedir("GET", "watch_progress?select=media_id,media_type,season,episode,playback_time,duration,percentage,updated_at&" + this.eu() + "&order=updated_at.desc&limit=1000");
+    const listas = await this.pedir("GET", "user_lists?select=media_id,media_type,list_type,season,episode,created_at&" + this.eu() + "&limit=5000");
+    const naNuvem = {}, prog = Usuario.progresso(), vistos = Usuario.vistos();
+    linhas.forEach((o) => {
+      const k = this.chave(o), em = Date.parse(o.updated_at) || 0;
+      if (!k || em <= limpo) return;
+      naNuvem[k] = Math.max(em, naNuvem[k] || 0);
+      const aqui = prog[k], pos = +o.playback_time || 0, dur = +o.duration || 0, pct = +o.percentage || 0;
+      if (aqui && em <= aqui.em + this.FOLGA) return;
+      if (pct >= 95) { delete prog[k]; if (!vistos[k]) vistos[k] = em; }
+      else if (!aqui && pct >= 88 && vistos[k]) { /* terminou aqui; a conta ficou com os créditos */ }
+      else if (pos > 5 && dur > 60) prog[k] = { pos, dur, em };
+    });
+    // listas
+    const favNuvem = [];
+    listas.forEach((o) => {
+      if (o.list_type === "watchlist") { const k = this.chave(o, true); if (k && favNuvem.indexOf(k) < 0) favNuvem.push(k); }
+      else if (o.list_type === "watched") { const em = Date.parse(o.created_at) || 0, k = em > limpo && this.chave(o); if (k && !vistos[k]) vistos[k] = em; }
+    });
+    Usuario.guardarProgresso(prog);
+    store("vistos", vistos);
+
+    // Minha lista: o que está na conta e não aqui entra; o que saiu da conta (e já tinha subido) sai; o resto sobe
+    const antes = store("nuvem_favs") || [], subir = [];
+    let favs = favNuvem.filter((k) => !Usuario.ehFav(k)).concat(Usuario.favs());
+    favs = favs.filter((k) => {
+      if (favNuvem.indexOf(k) >= 0 || !this.item(k)) return true;
+      if (!primeira && antes.indexOf(k) >= 0) return false;
+      subir.push(k);
+      return true;
+    });
+    store("favs", favs);
+    for (let i = 0; i < subir.length; i++) await this.subirFavorito(subir[i], true);
+    store("nuvem_favs", favNuvem.concat(subir));
+
+    // "Continuar assistindo": sobe o que andou aqui; tira o que foi tirado no site ou em outro aparelho
+    const conhecidos = store("nuvem_prog") || {}, novos = Object.assign({}, naNuvem), tirar = [];
+    for (const k of Object.keys(prog)) {
+      if (!this.item(k)) continue;
+      const x = this.regra(prog[k].em, naNuvem[k], conhecidos[k], primeira, ultima, linhas.length < 1000);
+      if (x === "subir") { await this.subirOnde(k, prog[k]); novos[k] = prog[k].em; } else if (x === "tirar") tirar.push(k);
+    }
+    if (tirar.length) { const p = Usuario.progresso(); tirar.forEach((k) => delete p[k]); Usuario.guardarProgresso(p); }
+    store("nuvem_prog", novos);
+    if (primeira) store("nuvem_uid", uid);
+  },
+  /** A mesma regra do NuvemCore.continuar. */
+  regra(aqui, la, antes, primeira, ultima, inteira) {
+    if (primeira || la != null) return la == null || aqui > la + this.FOLGA ? "subir" : "deixar";
+    if (antes != null) return aqui > antes + this.FOLGA ? "subir" : inteira ? "tirar" : "deixar";
+    return aqui > ultima ? "subir" : "deixar";
+  },
+
+  // ---------- subir ----------
+  async subirOnde(k, p) {
+    const it = this.item(k);
+    if (!it) return;
+    const dur = Math.max(1, p.dur || 0), f = this.ficha(k);
+    const d = Object.assign({ playback_time: p.pos, duration: dur, percentage: Math.max(0, Math.min(100, 100 * p.pos / dur)), updated_at: new Date(p.em).toISOString() }, f);
+    if (!d.title) delete d.title;
+    const ja = await this.pedir("GET", "watch_progress?select=id&" + this.filtro(it) + "&limit=1");
+    if (ja[0]) await this.pedir("PATCH", "watch_progress?id=eq." + ja[0].id, d);
+    else await this.pedir("POST", "watch_progress", Object.assign({ title: "Mídia " + it.tmdb }, d, { user_id: Conta.usuario().id, media_id: String(it.tmdb), media_type: it.tipo, season: it.t, episode: it.e }));
+  },
+  /** Onde parou mudou: sobe em até 10 s (só a última posição vai). Terminou: a conta fica com 100%, na hora. */
+  onde(k, pos, dur, fim) {
+    if (!this.pronto() || !this.item(k)) return;
+    const p = { pos: fim ? dur : pos, dur, em: Date.now() };
+    const antes = this.pend[k];
+    if (antes) clearTimeout(antes.t);
+    const vai = () => {
+      delete this.pend[k];
+      return this.naFila("onde parou", async () => { await this.subirOnde(k, p); store("nuvem_prog", Object.assign(store("nuvem_prog") || {}, { [k]: p.em })); });
+    };
+    // o prazo conta do primeiro aviso: com o vídeo tocando chega um a cada 10 s e ele não pode ser adiado para sempre
+    const desde = antes ? antes.desde : Date.now();
+    this.pend[k] = { desde, vai, t: setTimeout(vai, fim ? 0 : Math.max(0, 10000 - (Date.now() - desde))) };
+  },
+  /** Saiu do player ou do app: não espera os 10 s. */
+  agora() { Object.keys(this.pend).forEach((k) => { clearTimeout(this.pend[k].t); this.pend[k].vai(); }); },
+  async subirFavorito(k, ligado) {
+    const it = this.item(k);
+    if (!it) return;
+    const f = this.eu() + "&media_id=eq." + it.tmdb + "&media_type=eq." + it.tipo + "&list_type=eq.watchlist";
+    if (!ligado) { await this.pedir("DELETE", "user_lists?" + f); return; }
+    if ((await this.pedir("GET", "user_lists?select=id&" + f + "&limit=1")).length) return;
+    const c = this.ficha(k);
+    await this.pedir("POST", "user_lists", Object.assign(c, { title: c.title || "Mídia " + it.tmdb, user_id: Conta.usuario().id, media_id: String(it.tmdb), media_type: it.tipo, list_type: "watchlist" }));
+  },
+  favorito(k, ligado) {
+    if (!this.pronto() || !this.item(k)) return;
+    this.naFila("Minha lista", async () => {
+      await this.subirFavorito(k, ligado);
+      store("nuvem_favs", (store("nuvem_favs") || []).filter((x) => x !== k).concat(ligado ? k : []));
+    });
+  },
+  visto(k) {
+    const it = this.pronto() && this.item(k);
+    if (!it) return;
+    this.naFila("já assistido", async () => {
+      if ((await this.pedir("GET", "user_lists?select=id&" + this.filtro(it) + "&list_type=eq.watched&limit=1")).length) return;
+      const c = this.ficha(k);
+      await this.pedir("POST", "user_lists", Object.assign(c, { title: c.title || "Mídia " + it.tmdb, user_id: Conta.usuario().id, media_id: String(it.tmdb), media_type: it.tipo, list_type: "watched", season: it.t, episode: it.e }));
+    });
+  },
+  /** Limpou o histórico nesta TV: apaga também na conta (só o que é de antes), senão voltava. */
+  historicoLimpo() {
+    Object.keys(this.pend).forEach((k) => clearTimeout(this.pend[k].t));
+    this.pend = {};
+    const em = Date.now();
+    store("nuvem_limpo", em); store("nuvem_prog", null);
+    if (!Conta.conectado()) return;
+    store("nuvem_limpar", em);
+    this.naFila("limpeza", async () => { store("nuvem_prog", null); await this.limpar(); });
+  },
+  async limpar() {
+    const em = store("nuvem_limpar");
+    if (!em) return;
+    const ate = encodeURIComponent(new Date(em).toISOString());
+    await this.pedir("DELETE", "watch_progress?" + this.eu() + "&updated_at=lte." + ate);
+    await this.pedir("DELETE", "user_lists?" + this.eu() + "&list_type=eq.watched&created_at=lte." + ate);
+    store("nuvem_limpar", null);
+  },
+  /** Saiu da conta: esquece o que sabia dela (o que está na TV fica). */
+  esquecer() {
+    Object.keys(this.pend).forEach((k) => clearTimeout(this.pend[k].t));
+    this.pend = {};
+    this.naFila("saída", async () => { if (!Conta.conectado()) this.apagarNotas(); });
+  },
+};
+/** Começou ou terminou de sincronizar: as telas abertas (e as guardadas) mostram o que chegou. */
+function avisarSincronia() {
+  const t = Telas.topo(), l = Object.keys(Nav.guardadas).map((k) => Nav.guardadas[k]);
+  (t && l.indexOf(t) < 0 ? l.concat(t) : l).forEach((x) => { if (x._caixa && x.sincronizou) x.sincronizou(); });
+}
+
 // ======================= peças do visual =======================
 
 /** botao("Assistir", {ico, pri, soIco, cls, ok}) */
@@ -929,7 +1188,7 @@ function qrCode(texto) {
   return h("div.cod", { html: "<svg viewBox=\"0 0 " + n + " " + n + "\" shape-rendering=\"crispEdges\"><path d=\"" + d + "\" fill=\"#000\"/></svg>" });
 }
 function plural(n, um, varios) { return n.toLocaleString("pt-BR") + " " + (n === 1 ? um : varios); }
-const nota1 = (n) => n.toFixed(1).replace(".", ",");
+const nota1 = (n) => n.toFixed(1);
 
 // ---------- títulos: um formato só para o TMDB e o nosso catálogo ----------
 
@@ -967,11 +1226,13 @@ function capa(t, largura, o) {
     ])]));
   };
   el._ok = o.ok || (() => abrirItem(t));
+  el._longo = () => { const c = nossoCard(t); if (c) trocarLista(c); else toast("Este título ainda não está no catálogo"); };
   return el;
 }
 function cartaoCanal(c, canais, i, antes) {
   const el = h("div.canal.foc", null, [logoCanal(c), h("div.nm", { text: c.n })]);
   el._ok = () => { if (antes) antes(); Player.abrirCanal(canais, i, null); };
+  el._longo = () => toast(Usuario.trocarFav("c:" + c.id) ? "Adicionado à Minha lista" : "Tirado da Minha lista");
   return el;
 }
 
@@ -1041,7 +1302,7 @@ function linhaMeta(nota, partes, ind, generos) {
   if (nota > 0) el.appendChild(h("span.nota", null, [icone("Star", 13, { cheio: true }), nota1(nota)]));
   partes.filter(Boolean).forEach((p) => { pt(); el.appendChild(h("span", { text: p })); });
   if (ind) el.appendChild(h("span.ind", { text: ind, style: { background: CORES_IND[ind], color: ind === "12" ? "#000" : "#fff" } }));
-  if (generos) { pt(); el.appendChild(h("span", { text: generos })); }
+  if (generos) { pt(); el.appendChild(h("span.gen", { text: generos })); }
   return el;
 }
 
@@ -1071,6 +1332,8 @@ const Nav = {
     $("#ui").appendChild(this.el);
   },
   item(id) { return $("[data-aba='" + id + "']", this.el); },
+  /** Página rolada: o menu ganha fundo, para o que passa por baixo não se misturar com ele. */
+  fundo(pagina) { if (this.el) this.el.classList.toggle("solido", !!pagina && pagina._pos > 24); },
   alvo() { return this.el && visivel(this.el) ? this.item(this.aba || "inicio") : null; },
   noMenu() { return !!(Foco.atual && this.el && this.el.contains(Foco.atual)); },
   /** ▼ no menu: entra na tela aberta. */
@@ -1288,6 +1551,7 @@ function TelaInicio() {
     },
     entrar() { rolarPara(pag, 0); return focaveis(pag)[0]; },
     voltar: voltarParaMenu,
+    sincronizou() { if (feita && cont && !(Foco.atual && cont.contains(Foco.atual))) { cont = atualizarContinuar(cont); if (hero) hero._atualizar(); } },
     sair() { if (hero) hero._parar(); },
   };
   return tela;
@@ -1443,6 +1707,7 @@ function TelaCatalogo(tipo) {
       // no meio da página (ou num gênero): sobe para o menu; o gênero fica como estava
       return voltarParaMenu();
     },
+    sincronizou() { if (cont && cont.parentNode && !(Foco.atual && cont.contains(Foco.atual))) { cont = atualizarContinuar(cont, tipo); if (hero) hero._atualizar(); } },
     sair() { if (hero) hero._parar(); },
   };
   return tela;
@@ -1473,6 +1738,7 @@ function TelaDetalhes(t, card) {
   const categoria = card ? Cat.categoriaDe(card) : null;
   let semTmdb = !Tmdb.temChave;
   let eps = [], temps = [], temp = null, tentou = false;
+  const nomesEp = {}; // "temporada:episódio" -> nome, para o player
   const saiu = () => lancado(d && d.data ? d : t);
 
   const porFundo = (u) => { if (u && fundoImg._u !== u) { fundoImg._u = u; fundoImg.onload = () => fundoImg.classList.add("on"); fundoImg.src = u; } };
@@ -1493,9 +1759,9 @@ function TelaDetalhes(t, card) {
 
   // ---------- tocar ----------
   const chaveEp = (ep) => "e:" + card.id + ":" + ep[0] + ":" + ep[1];
-  const itemFilme = () => ({ titulo: t.titulo, sub: t.ano || "", v: ficha && ficha.v, chave: card ? kLista : null, fenix: { tipo: "f", id: card ? card.id : 0, tmdb: tmdbId } });
+  const itemFilme = () => ({ titulo: t.titulo, sub: [t.ano, categoria].filter(Boolean).join("  ·  "), tipo: "movie", tmdb: () => tmdbId, lista: kLista, v: ficha && ficha.v, chave: card ? kLista : null, fenix: { tipo: "f", id: card ? card.id : 0, tmdb: tmdbId } });
   const itemEp = (ep) => ({
-    titulo: t.titulo, sub: (ep[0] ? "T" + ep[0] + " E" + ep[1] : "Episódio " + ep[1]), v: ep[2], chave: chaveEp(ep),
+    titulo: t.titulo, ep: ep[0] ? "T" + ep[0] + " E" + ep[1] : "Episódio " + ep[1], nome: nomesEp[ep[0] + ":" + ep[1]] || "", tipo: "tv", tmdb: () => tmdbId, lista: kLista, v: ep[2], chave: chaveEp(ep),
     fenix: { tipo: "s", id: card.id, tmdb: tmdbId, t: ep[0], e: ep[1] },
   });
   const tocarEp = (ep) => {
@@ -1548,6 +1814,7 @@ function TelaDetalhes(t, card) {
         mostrarResto(p, p.dur ? "faltam " + Math.max(1, Math.round((p.dur - p.pos) / 60)) + " min" : "");
       }
     }
+    if (d && d.trailer) btns.appendChild(botao("Trailer", { ico: "Film", ok: () => Plataforma.trailer(d.trailer) }));
     if (card) btns.appendChild(botao("Minha lista", { ico: Usuario.ehFav(kLista) ? "Check" : "Plus", soIco: true, ok: () => { trocarLista(card); botoes(); } }));
     const fs = focaveis(btns);
     if (Telas.topo() !== tela || Dialogo.aberto) return;
@@ -1599,7 +1866,7 @@ function TelaDetalhes(t, card) {
       if (f >= 0 || focar) Foco.definir(epsLinha._ultimo);
     };
     por({});
-    if (tmdbId && temp && Tmdb.temChave) Tmdb.temporada(tmdbId, temp).then((m) => { if (temp === minha && tira.parentNode) por(m); }).catch(() => {});
+    if (tmdbId && temp && Tmdb.temChave) Tmdb.temporada(tmdbId, temp).then((m) => { Object.keys(m).forEach((n) => { nomesEp[minha + ":" + n] = m[n].nome; }); if (temp === minha && tira.parentNode) por(m); }).catch(() => {});
   };
   const secaoEps = () => {
     epsBox.innerHTML = "";
@@ -1638,7 +1905,7 @@ function TelaDetalhes(t, card) {
     ]));
     if (d && d.elenco.length) {
       const f = fileira("Elenco", () => d.elenco.map((p) => h("div.pes.foc", null, [
-        h("div.ft", { bg: img(p.foto, "w185") }, p.foto ? null : p.nome.split(" ").filter(Boolean).slice(0, 2).map((x) => x.charAt(0).toUpperCase()).join("")),
+        h("div.ft" + (p.foto ? "" : ".semfoto"), { bg: img(p.foto, "w185") }, p.foto ? null : p.nome.split(" ").filter(Boolean).slice(0, 2).map((x) => x.charAt(0).toUpperCase()).join("")),
         h("b", { text: p.nome }), h("span", { text: p.papel }),
       ])));
       f._montar();
@@ -1686,7 +1953,7 @@ function TelaDetalhes(t, card) {
       porFundo(img(d.fundo || t.fundo, "w1280"));
       if (serie && eps.length) { $(".dir", epsBox).textContent = d.proximo ? "Próximo: " + d.proximo : ""; if (!t.id) desenharEps(); }
       secoes();
-      if (!card) botoes();
+      if (!card || d.trailer) botoes();
     }).catch(() => { semTmdb = true; if (pag.parentNode) secoes(); });
   };
 
@@ -1698,7 +1965,7 @@ function TelaDetalhes(t, card) {
       rot = h("div.rot"); nome = h("div"); meta = h("div.meta"); sin = h("div.sin");
       btns = h("div.btns.linha"); btns._topo = true;
       resto = h("div"); epsBox = h("div"); tmdbBox = h("div");
-      pag._miolo.appendChild(h("div.dtopo", null, [rot, nome, meta, sin, btns, resto]));
+      pag._miolo.appendChild(h("div.dtopo" + (card ? "" : ".semrot"), null, [rot, nome, meta, sin, btns, resto]));
       pag._miolo.appendChild(epsBox); pag._miolo.appendChild(tmdbBox);
       ui.appendChild(pag);
       porLogo(nome, t, null);
@@ -1747,18 +2014,20 @@ function TelaAoVivo() {
   const programa = (el) => {
     const c = el._canal, ps = Cat.programas(c), t = agora();
     const cur = ps.filter((p) => p.ini <= t && t < p.fim)[0], prox = ps.filter((p) => p.ini > t)[0];
-    const novo = h("div.prg", null, cur || prox ? [
-      cur ? h("div.ag", { text: cur.t }) : null,
-      h("div.se", null, [cur ? barra((t - cur.ini) / Math.max(1, cur.fim - cur.ini)) : null, prox ? h("span.corta", { text: "A seguir: " + prox.t }) : null]),
-    ] : h("div.ag", { text: "Sem guia de programação", style: { color: "var(--muted)" } }));
+    const novo = h("div.prg", null, [
+      h("div.ag", { text: cur ? cur.t : (Cat.categorias.canais.filter((x) => x.id === c.c)[0] || {}).nome || "Sem guia de programação" }),
+      cur ? h("div.se", null, [barra((t - cur.ini) / Math.max(1, cur.fim - cur.ini)), h("span.corta", { text: prox ? "A seguir: " + prox.t : "Até " + hora(cur.fim) })]) : null,
+    ]);
     const velho = $(".prg", el);
     velho.parentNode.replaceChild(novo, velho);
   };
-  const marca = (el) => { const nm = $(".nm", el), i = $(".ico", nm); if (i) i.remove(); if (Usuario.ehFav("c:" + el._canal.id)) nm.appendChild(icone("Bookmark", 14, { cheio: true })); };
+  const marca = (el) => { const nm = $(".nm", el), i = $(".ico", nm); if (i) i.remove(); if (Usuario.ehFav("c:" + el._canal.id)) nm.insertBefore(icone("Bookmark", 13), $(".selo", nm)); };
+  /** Qualidade da primeira fonte, quando o nome do canal já não diz. */
+  const qualDe = (c) => { const q = c.f && c.f[0] && c.f[0].q; return q && !(new RegExp(" " + q.split(" ")[0].replace(/[^\w]/g, "") + "$")).test(c.n) ? q : ""; };
   const linhaCanal = (c, i) => {
     const el = h("div.ch.foc.linha", { "data-id": c.id }, [
       h("div.num", { text: i + 1 }), logoCanal(c),
-      h("div.tx", null, [h("div.nm", null, [h("span.corta", { text: c.n }), h("div.selo.p", { text: "AO VIVO" })]), h("div.prg")]),
+      h("div.tx", null, [h("div.nm", null, [h("span.corta", { text: c.n }), qualDe(c) ? h("span.q", { text: qualDe(c) }) : null, h("div.selo.p", { text: "AO VIVO" })]), h("div.prg")]),
     ]);
     el._canal = c;
     if (previa && previa.id === c.id) el.classList.add("tocando");
@@ -1786,18 +2055,27 @@ function TelaAoVivo() {
     rolarPara(lista, 0, true);
     if (!canais.length) lista._miolo.appendChild(aviso("Tv", "Nenhum canal aqui"));
     montarMais();
-    if (!previa) { focado = canais[0] || null; desenharPainel(); }
+    if (!previa) { focado = null; desenharPainel(); } // até escolher um canal, o quadro fica "aguardando sinal"
   };
   const desenharPainel = () => {
     const c = previa || focado;
     const video = !!previa && Player.ativo;
     box.classList.toggle("video", video);
     const velha = $(".lg", box);
-    if (!c) { pinfo.innerHTML = ""; velha.style.backgroundImage = ""; velha.textContent = ""; return; }
-    box.replaceChild(logoCanal(c), velha);
+    $$(".espera, .q", box).forEach((x) => x.remove());
     pinfo.innerHTML = "";
+    $(".selo", box).style.display = c ? "" : "none";
+    if (!c) {
+      velha.style.backgroundImage = ""; velha.textContent = "";
+      box.appendChild(h("div.espera", null, [icone("Radio", 28), "Aguardando sinal"]));
+      pinfo.appendChild(h("div.escolha", { text: "Escolha um canal e aperte OK para ver a prévia aqui." }));
+      return;
+    }
+    box.replaceChild(logoCanal(c), velha);
+    if (qualDe(c)) box.appendChild(h("div.q", { text: qualDe(c) }));
     const noCanal = Foco.atual && Foco.atual._canal;
-    pinfo.appendChild(h("div.dica", null, [icone("Info", 13), !previa ? "OK: ver a prévia" : !noCanal || noCanal.id === previa.id ? "OK de novo: tela cheia" : "OK: trocar a prévia para este canal"]));
+    const cheia = previa && (!noCanal || noCanal.id === previa.id);
+    pinfo.appendChild(h("div.dica", null, [icone(cheia ? "Tv" : "Radio", 13), !previa ? "OK: ver a prévia" : cheia ? "OK de novo: tela cheia" : "OK: trocar a prévia para este canal"]));
     const ps = Cat.programas(c), t = agora(), cur = ps.filter((p) => p.ini <= t && t < p.fim)[0];
     pinfo.appendChild(h("div.qual", { text: c.n.toUpperCase() }));
     pinfo.appendChild(h("h3", { text: cur ? cur.t : "Sem guia de programação" }));
@@ -1888,7 +2166,7 @@ function TelaAoVivo() {
 // ======================= Eventos (futebol) =======================
 
 function TelaEventos() {
-  let aba = "hoje", cab, lista, painel, aberto = null, relT = null, tentou = false, assinatura = "";
+  let aba = "hoje", cab, lista, painel, aberto = null, relT = null, tentou = false, falhou = false, novaT = null, assinatura = "";
   const vivo = (j) => j.estado === "in";
   /** Escudo do time; sem escudo (alguns times pequenos não têm), as três primeiras letras. */
   const escudo = (t, g) => {
@@ -1938,7 +2216,7 @@ function TelaEventos() {
   };
   const desenhar = (forcar) => {
     const secs = Eventos.secoes(aba);
-    const ass = JSON.stringify([aba, tentou, secs.map((s) => [s.titulo, s.jogos.map((j) => [j.id, j.placar, j.situacao, j.estado])])]);
+    const ass = JSON.stringify([aba, tentou, falhou, secs.map((s) => [s.titulo, s.jogos.map((j) => [j.id, j.placar, j.situacao, j.estado])])]);
     if (!forcar && ass === assinatura) return;
     assinatura = ass;
     const naLista = Foco.atual && lista.contains(Foco.atual);
@@ -1947,8 +2225,9 @@ function TelaEventos() {
     const todos = [].concat.apply([], secs.map((s) => s.jogos));
     if (!todos.some((j) => j.id === aberto)) { aberto = todos[0] ? todos[0].id : null; rolarPara(lista, 0, true); }
     if (!todos.length) {
-      m.appendChild(!tentou ? h("div.aviso", null, [h("div.spinner", { style: { margin: "40px auto 18px" } }), "Buscando os jogos…"])
-        : aviso("Trophy", aba === "hoje" ? "Nenhum jogo agora" : aba === "proximos" ? "Nenhum jogo nos próximos dias" : "Nenhum jogo encerrado", aba === "hoje" ? "Veja os próximos jogos na aba ao lado." : null));
+      m.appendChild(!tentou ? h("div.aviso", null, [h("div.spinner", { style: { margin: "40px auto 18px" } }), h("b", { text: "Buscando os jogos…" }), "Isso leva alguns segundos."])
+        : falhou ? aviso("Trophy", "Não deu para buscar os jogos.", "Confira a internet da TV. A tela tenta de novo sozinha.")
+          : aviso("Trophy", aba === "hoje" ? "Nenhum jogo agora" : aba === "proximos" ? "Nenhum jogo nos próximos dias" : "Nenhum jogo encerrado", aba === "hoje" ? "Veja em Próximos o que vem por aí." : "A lista se atualiza sozinha."));
     }
     secs.forEach((s) => { m.appendChild(h("div.secj", { text: s.titulo })); s.jogos.forEach((j) => m.appendChild(linhaJogo(j))); });
     const el = $(".aberto", lista);
@@ -1958,12 +2237,16 @@ function TelaEventos() {
   };
   const atualizar = async () => {
     const minha = aba;
-    await (aba === "hoje" ? Eventos.atualizarHoje() : Eventos.atualizarSemana());
-    if (lista.parentNode && minha === aba) { tentou = true; if (Telas.topo() === tela) desenhar(); }
+    const ok = await (aba === "hoje" ? Eventos.atualizarHoje() : Eventos.atualizarSemana());
+    if (!lista.parentNode || minha !== aba) return;
+    tentou = true; falhou = !ok;
+    if (Telas.topo() === tela) desenhar();
+    clearTimeout(novaT);
+    if (!ok) novaT = setTimeout(() => { if (Telas.topo() === tela && !document.hidden) atualizar(); }, 15000);
   };
   const tela = {
     montar(ui) {
-      const trocar = (id, el) => { if (aba === id) return; aba = id; tentou = false; aberto = null; $$(".sel", cab).forEach((x) => x.classList.remove("sel")); el.classList.add("sel"); desenhar(true); atualizar(); };
+      const trocar = (id, el) => { if (aba === id) return; aba = id; tentou = falhou = false; aberto = null; $$(".sel", cab).forEach((x) => x.classList.remove("sel")); el.classList.add("sel"); desenhar(true); atualizar(); };
       cab = h("div.cabv.linha.lembra", null, [h("div.h1", { text: "Eventos" })].concat([["hoje", "Hoje"], ["proximos", "Próximos"], ["encerrados", "Encerrados"]].map((a) => {
         const el = pilula(a[1], a[0] === aba, () => trocar(a[0], el));
         el._aoFocar = () => { clearTimeout(cab._t); cab._t = setTimeout(() => { if (Foco.atual === el) trocar(a[0], el); }, 350); };
@@ -1988,7 +2271,7 @@ function TelaEventos() {
       if (Foco.atual && painel.contains(Foco.atual)) { Foco.definir($(".aberto", lista)); return true; }
       return voltarParaMenu();
     },
-    sair() { clearInterval(relT); },
+    sair() { clearInterval(relT); clearTimeout(novaT); },
   };
   return tela;
 }
@@ -1998,12 +2281,12 @@ function TelaEventos() {
 const GENEROS_BUSCA = [["Ação e Aventura", 28, 10759], ["Comédia", 35, 35], ["Ficção e Fantasia", 878, 10765], ["Terror e Suspense", 27, 9648], ["Drama", 18, 18], ["Animação", 16, 16]];
 
 function TelaBusca() {
-  let termo = "", filtro = "tudo", genero = null, campo, tec, res, tBusca = null, vez = 0;
+  let termo = "", filtro = "tudo", genero = null, campo, tec, res, tBusca = null, vez = 0, ultimo = "";
   const m = () => res._miolo;
   const pilulas = (ops, sel, ok) => {
     const tira = rola("x", "tira", { folga: 40 });
     tira._miolo.style.padding = "8px 48px 6px 16px";
-    ops.forEach((o) => tira._miolo.appendChild(pilula(o[1], o[0] === sel, () => ok(o[0]))));
+    ops.forEach((o) => tira._miolo.appendChild(pilula(o[1], o[0] === sel, () => ok(o[0]), o[2], "fina" + (o[3] ? "." + o[3] : ""))));
     return h("div.linha.lembra", null, tira);
   };
   /** Redesenha a coluna da direita; se o foco estava nela, volta para a mesma linha. */
@@ -2032,12 +2315,12 @@ function TelaBusca() {
     trocarResultados(() => {
       const rec = store("buscas") || [];
       if (rec.length) {
-        m().appendChild(h("div.sec", { text: "Buscas recentes" }));
-        m().appendChild(pilulas(rec.map((x) => [x, x]), null, (x) => { termo = x; escrever(); buscar(); }));
+        m().appendChild(h("div.rotulo", { text: "BUSCAS RECENTES" }));
+        m().appendChild(pilulas(rec.map((x) => [x, x, "Clock"]).concat([["\n", "Limpar", "X", "solta"]]), null, (x) => { if (x === "\n") { store("buscas", null); vazio(); return; } termo = x; escrever(); buscar(); }));
       }
-      if (Tmdb.temChave) m().appendChild(pilulas([[null, "Em Alta"]].concat(GENEROS_BUSCA.map((g) => [g[1], g[0]])), genero, (g) => { genero = g; vazio(); }));
+      if (Tmdb.temChave) m().appendChild(pilulas([[null, "Em Alta", "TrendingUp"]].concat(GENEROS_BUSCA.map((g) => [g[1], g[0]])), genero, (g) => { genero = g; vazio(); }));
       const g = GENEROS_BUSCA.filter((x) => x[1] === genero)[0];
-      m().appendChild(h("div.sec", { text: g ? g[0] : "Em Alta Nesta Semana" }));
+      m().appendChild(h("div.sec", { text: g ? "Explorando: " + g[0] : Tmdb.temChave ? "Em Alta Nesta Semana" : "No catálogo" }));
       if (!Tmdb.temChave) { grade(destaquesDoCatalogo().concat(Object.keys(Cat.filmePorId).slice(0, 25).map((id) => itemDoCard(Cat.filmePorId[id])))); return; }
       const cx = h("div");
       m().appendChild(cx);
@@ -2048,14 +2331,15 @@ function TelaBusca() {
   };
   const buscar = () => {
     clearTimeout(tBusca);
+    if (termo.trim() !== ultimo) { ultimo = termo.trim(); filtro = "tudo"; }
     const q = semAcento(termo).trim(), minha = ++vez;
     if (q.length < 2) { vazio(); return; }
     const nossos = doCatalogo(q);
     const canais = Cat.canais.filter((c) => semAcento(c.n).indexOf(q) >= 0).slice(0, 24);
     const mostrarTudo = (tmdb) => trocarResultados(() => {
-      m().appendChild(pilulas([["tudo", "Tudo"], ["movie", "Filmes"], ["tv", "Séries"], ["canais", "Canais"]], filtro, (f) => { filtro = f; mostrarTudo(tmdb); }));
+      m().appendChild(pilulas([["tudo", "Tudo"], ["movie", "Filmes"], ["tv", "Séries"]].concat(canais.length ? [["canais", "Canais"]] : []), filtro, (f) => { filtro = f; mostrarTudo(tmdb); }));
       if (canais.length && (filtro === "tudo" || filtro === "canais")) {
-        const f = fileira("Canais ao vivo", () => canais.map((c, i) => cartaoCanal(c, canais, i, guardar)));
+        const f = fileira(["Canais ao vivo", h("small", { text: canais.length })], () => canais.map((c, i) => cartaoCanal(c, canais, i, guardar)));
         f._montar();
         m().appendChild(f);
       }
@@ -2066,14 +2350,23 @@ function TelaBusca() {
       if (tmdb) tmdb.forEach(por); else comeca.forEach(por);
       nossos.forEach(por);
       const vis = filtro === "canais" ? [] : l.filter((t) => filtro === "tudo" || t.tipo === filtro);
-      if (vis.length) { m().appendChild(h("div.sec", { text: "Resultados para “" + termo.trim() + "”" })); grade(vis.slice(0, 72)); }
-      else if (!canais.length || filtro === "movie" || filtro === "tv") m().appendChild(tmdb === undefined ? h("div.aviso", { text: "Buscando…" }) : aviso("Search", "Nada encontrado", "Confira o nome ou tente só uma parte dele."));
+      if (vis.length) { m().appendChild(h("div.sec", { text: "Resultados para \"" + termo.trim() + "\"" })); grade(vis.slice(0, 72)); }
+      else if (!canais.length || filtro === "movie" || filtro === "tv") m().appendChild(tmdb === undefined ? h("div.aviso", { text: "Buscando…" }) : aviso("Search", "Nada encontrado para \"" + termo.trim() + "\"", "Tente só uma parte do nome (ex.: \"vingad\" em vez do título inteiro)."));
     });
     mostrarTudo(Tmdb.temChave ? undefined : null);
     if (Tmdb.temChave) Tmdb.buscar(termo).catch(() => null).then((l) => { if (vez === minha && res.parentNode) mostrarTudo(l); });
   };
-  const escrever = () => { campo.innerHTML = ""; campo.appendChild(icone("Search", 18)); campo.appendChild(termo ? document.createTextNode(termo + "|") : h("span", { text: "Filmes, séries e canais" })); };
+  const escrever = () => { campo.innerHTML = ""; campo.appendChild(icone("Search", 18)); campo.appendChild(termo ? document.createTextNode(termo + "|") : h("span", { text: "Buscar filmes, séries, canais..." })); };
   const digitar = (f) => { termo = f(termo).slice(0, 40); escrever(); clearTimeout(tBusca); tBusca = setTimeout(buscar, 450); };
+  /** Teclado da própria TV (com voz, nas que têm): escreve no mesmo campo. */
+  const tecladoDaTv = () => {
+    const el = h("input", { type: "text", autocomplete: "off" });
+    el.value = termo;
+    campo.innerHTML = ""; campo.appendChild(icone("Search", 18)); campo.appendChild(el);
+    el.oninput = () => { termo = el.value.slice(0, 40); clearTimeout(tBusca); tBusca = setTimeout(buscar, 450); };
+    el.onblur = () => { el.onblur = null; escrever(); buscar(); };
+    el.focus();
+  };
   return {
     guardar: true,
     montar(ui) {
@@ -2085,8 +2378,11 @@ function TelaBusca() {
         el._ok = () => digitar((t) => t + x);
         return el;
       }))));
-      const esp = (ico, t, f) => { const el = h("div.tecla.txt.foc", { "aria-label": t }, ico ? icone(ico, 19) : t); el._ok = f; return el; };
+      const esp = (ico, t, f) => { const el = h("div.tecla.txt.foc", { "aria-label": t }, ico ? icone(ico, 17) : t); el._ok = f; return el; };
       tec.appendChild(h("div.tl.linha", null, [esp("Space", "Espaço", () => digitar((t) => (t ? t + " " : t))), esp("Delete", "Apagar", () => digitar((t) => t.slice(0, -1))), esp(null, "Limpar", () => { termo = ""; escrever(); buscar(); })]));
+      const daTv = h("div.tecla.txt.larga.foc", { "aria-label": "Teclado da TV" }, [icone("Mic", 17), h("b", { text: "Teclado do sistema / voz" })]);
+      daTv._ok = tecladoDaTv;
+      tec.appendChild(h("div.tl.linha", null, daTv));
       res = rola("y", "res.linhas", { bloco: true, folga: 20 });
       tec._sai = { right: () => Foco.naColuna(res) };
       res._sai = { left: () => Foco.naColuna(tec) };
@@ -2096,7 +2392,7 @@ function TelaBusca() {
     },
     /** Teclado de verdade (ou o do celular ligado à TV) também escreve. */
     tecla(e) {
-      if (Nav.noMenu() || !e.key || e.key.length !== 1 || e.keyCode < 48 || e.keyCode > 90) return false;
+      if (Nav.noMenu() || (document.activeElement && document.activeElement.tagName === "INPUT") || !e.key || e.key.length !== 1 || e.keyCode < 48 || e.keyCode > 90) return false;
       digitar((t) => t + e.key);
       return true;
     },
@@ -2115,21 +2411,22 @@ const GRUPOS_LISTA = [["Todos", null], ["Ação/Aventura", /a[cç][aã]o|aventur
 
 function TelaLista() {
   let pag, aba = "ver", genero = 0, tipo = 0, ano = null, ordem = 0;
-  const TIPOS = ["Tudo", "Filmes", "Séries"], ORD = ["Recentes", "A a Z", "Mais novos"];
+  const TIPOS = ["Tipo: todos", "Filmes", "Séries"], ORD = ["Ordem: padrão", "Mais novos", "A-Z"];
   const itens = () => {
     const chaves = [];
     if (aba === "ver") Usuario.favs().forEach((k) => chaves.push(k));
-    else Object.keys(Usuario.vistos()).reverse().forEach((k) => { const p = k.split(":"), x = (p[0] === "e" ? "s" : p[0]) + ":" + p[1]; if (chaves.indexOf(x) < 0) chaves.push(x); });
+    else { const v = Usuario.vistos(); Object.keys(v).sort((a, b) => v[b] - v[a]).forEach((k) => { const p = k.split(":"), x = (p[0] === "e" ? "s" : p[0]) + ":" + p[1]; if (chaves.indexOf(x) < 0) chaves.push(x); }); }
     return chaves.map((k) => { const p = k.split(":"); return p[0] === "c" ? null : Cat.card(p[0], +p[1]); }).filter(Boolean);
   };
+  const icoSec = (nome, cls) => { const i = icone(nome, 18); if (cls) i.setAttribute("class", "ico " + cls); return i; };
   const desenhar = (focar) => {
     const m = pag._miolo;
     m.innerHTML = "";
     const todos = itens(), canais = aba === "ver" ? Usuario.canaisSalvos() : [];
-    const pil = (texto, sel, f, chave, ico) => { const el = pilula(texto, sel, () => { f(); desenhar(chave); }, ico); el.setAttribute("data-k", chave); return el; };
-    const l1 = h("div.linha.cab", { style: { padding: "96px 48px 0" } }, [
-      icone("Bookmark", 28), h("div.h1", { text: "Minha lista", style: { margin: "0 24px 0 10px" } }),
-      pil("Para Assistir", aba === "ver", () => { aba = "ver"; }, "ver"), pil("Já Assistidos", aba === "visto", () => { aba = "visto"; }, "visto"),
+    const pil = (texto, sel, f, chave, ico, cls) => { const el = pilula(texto, sel, () => { f(); desenhar(chave); }, ico, cls == null ? "fina" : cls); el.setAttribute("data-k", chave); return el; };
+    const abas = (id, texto) => pil(texto, aba === id, () => { if (aba !== id) { aba = id; genero = tipo = ordem = 0; ano = null; } }, id, null, "");
+    const l1 = h("div.linha.cab", { style: { padding: "96px 48px 18px" } }, [
+      icone("Bookmark", 26), h("div.h1", { text: "Minha Lista", style: { margin: "0 28px 0 12px" } }), h("div.segm", null, [abas("ver", "Para Assistir"), abas("visto", "Já Assistidos")]),
     ]);
     l1._topo = true;
     m.appendChild(l1);
@@ -2137,32 +2434,33 @@ function TelaLista() {
     if (ano && anos.indexOf(ano) < 0) ano = null;
     if (todos.length) {
       const tira = rola("x", "tira", { folga: 60 });
-      tira._miolo.style.padding = "18px 48px 6px";
+      tira._miolo.style.padding = "2px 48px 18px";
       GRUPOS_LISTA.forEach((g, i) => tira._miolo.appendChild(pil(g[0], genero === i, () => { genero = i; }, "g" + i)));
       tira._miolo.appendChild(h("div.sep"));
-      tira._miolo.appendChild(pil("Tipo: " + TIPOS[tipo], false, () => { tipo = (tipo + 1) % 3; }, "tipo"));
-      tira._miolo.appendChild(pil("Ano: " + (ano || "Todos"), false, () => { ano = ano ? anos[anos.indexOf(ano) + 1] || null : anos[0] || null; }, "ano"));
-      tira._miolo.appendChild(pil("Ordem: " + ORD[ordem], false, () => { ordem = (ordem + 1) % 3; }, "ordem", "SlidersHorizontal"));
-      if (genero || tipo || ano || ordem) tira._miolo.appendChild(pil("Limpar", false, () => { genero = tipo = ordem = 0; ano = null; }, "g0", "X"));
+      tira._miolo.appendChild(pil(TIPOS[tipo], !!tipo, () => { tipo = (tipo + 1) % 3; }, "tipo", "Film"));
+      tira._miolo.appendChild(pil(ano ? String(ano) : "Ano: todos", !!ano, () => { ano = ano ? anos[anos.indexOf(ano) + 1] || null : anos[0] || null; }, "ano", "Clock"));
+      tira._miolo.appendChild(pil(ORD[ordem], !!ordem, () => { ordem = (ordem + 1) % 3; }, "ordem", "SlidersHorizontal"));
+      if (genero || tipo || ano || ordem) tira._miolo.appendChild(pil("Limpar", false, () => { genero = tipo = ordem = 0; ano = null; }, "ordem", "X", "fina.solta"));
       const l2 = h("div.linha.lembra", null, tira);
       l2._topo = true;
       m.appendChild(l2);
     }
-    if (canais.length) { const f = fileira("Canais salvos", () => canais.map((c, i) => cartaoCanal(c, canais, i))); f._montar(); m.appendChild(f); }
+    if (canais.length) { const f = fileira([icoSec("Radio", "vivo"), "Canais salvos", h("small", { text: canais.length })], () => canais.map((c, i) => cartaoCanal(c, canais, i))); f._montar(); m.appendChild(f); }
     let l = todos.filter((c) => (!GRUPOS_LISTA[genero][1] || (c.g || []).some((g) => GRUPOS_LISTA[genero][1].test(g))) && (!tipo || c.tipo === (tipo === 1 ? "f" : "s")) && (!ano || c.a === ano));
-    if (ordem === 1) l = l.sort((a, b) => a.t.localeCompare(b.t)); else if (ordem === 2) l = l.sort((a, b) => (b.a || 0) - (a.a || 0));
+    if (ordem === 2) l = l.sort((a, b) => a.t.localeCompare(b.t)); else if (ordem === 1) l = l.sort((a, b) => (b.a || 0) - (a.a || 0));
     if (l.length) {
-      m.appendChild(h("div.sec", null, [aba === "ver" ? "Filmes e séries" : "Já assistidos", h("small", { text: plural(l.length, "título", "títulos") })]));
+      m.appendChild(h("div.sec", null, [icoSec(aba === "ver" ? "Bookmark" : "CircleCheck"), aba === "ver" ? "Filmes e séries" : "Já assistidos", h("small", { text: l.length.toLocaleString("pt-BR") })]));
       const cx = h("div");
       Grade(cx, 7).por(l.slice(0, 210).map((c) => capa(itemDoCard(c), 155)));
       m.appendChild(cx);
-    } else if (todos.length) m.appendChild(aviso("SlidersHorizontal", "Nada com esses filtros", "Mude os filtros ou toque em Limpar."));
-    else if (!canais.length) m.appendChild(aviso("Bookmark", aba === "ver" ? "Sua lista está vazia" : "Nada assistido ainda",
-      aba === "ver" ? "Use o + nos detalhes de um filme ou série. Em um canal, segure OK." : "O que você terminar de ver aparece aqui."));
+    } else if (todos.length) m.appendChild(aviso("Bookmark", "Nenhum título com os filtros selecionados.", null, [botao("Limpar filtros", { ico: "X", ok: () => { genero = tipo = ordem = 0; ano = null; desenhar("ordem"); } })]));
+    else if (!canais.length) m.appendChild(aviso(aba === "ver" ? "Bookmark" : "CircleCheck", "Você ainda não tem nenhum título nesta aba.",
+      aba === "ver" ? "Segure o botão OK em um filme, série ou canal para guardar aqui." : "Os filmes e séries que você terminar de ver aparecem aqui."));
     if (focar) Foco.definir($("[data-k='" + focar + "']", pag) || focaveis(pag)[0]);
   };
   const tela = {
-    montar(ui) { pag = rola("y", "pagina.linhas", { ancora: 60 }); ui.appendChild(pag); desenhar(); return null; },
+    montar(ui) { pag = rola("y", "pagina.linhas.lis", { ancora: 60 }); ui.appendChild(pag); desenhar(); return null; },
+    sincronizou() { if (Telas.topo() === tela && !(Foco.atual && pag.contains(Foco.atual))) desenhar(); },
     voltou() {
       const f = tela._foco, i = f && pag.contains(f) ? focaveis(pag).indexOf(f) : -1;
       desenhar();
@@ -2191,7 +2489,7 @@ function abrirEntrar(aoFechar) {
     parar = Conta.iniciarPareamento(c, (estado, msg) => {
       if (estado === "expirado") { novo(); return; }
       st.className = "st" + (estado === "erro" ? " err" : estado === "pronto" ? " ok" : "");
-      if (estado === "pronto") { toast("Conta conectada: " + msg); fechar(); return; }
+      if (estado === "pronto") { toast("Conta conectada: " + msg); Nuvem.sincronizar(true); fechar(); return; }
       st.textContent = estado === "aguardando" ? "Aguardando celular…" : msg || "";
     });
   };
@@ -2211,44 +2509,66 @@ function abrirEntrar(aoFechar) {
 
 function TelaAjustes() {
   let esq, dir, certeza = null;
-  const linhaAj = (titulo, texto, els) => h("div.lin.linha.lembra", null, [h("div.tx", null, [titulo, texto ? h("p", { text: texto }) : null])].concat(els));
+  const txt = (titulo, texto) => h("div.tx", null, [titulo, texto ? h("p", { text: texto }) : null]);
+  const linhaAj = (titulo, texto, els) => h("div.lin.linha.lembra", null, [txt(titulo, texto)].concat(els));
   const secao = (t, linhas, pe) => h("div.secao", null, [h("div.rotulo", { text: t }), h("div.cartao", null, linhas), pe ? h("div.pe", { text: pe }) : null]);
-  const perigo = (k, texto, f) => {
-    const el = botao(texto, { ico: "Delete", cls: "perigo", ok: () => {
-      if (certeza !== k) { certeza = k; el.classList.add("certeza"); el.lastChild.textContent = "Apagar mesmo?"; setTimeout(() => { if (certeza === k && el.parentNode) { certeza = null; el.classList.remove("certeza"); el.lastChild.textContent = texto; } }, 5000); return; }
-      certeza = null; f(); toast("Pronto, apagado"); desenhar(k);
+  /** Liga e desliga: a linha inteira é o botão. */
+  const interruptor = (k, padrao, titulo, texto) => {
+    const ch = h("div.chave" + (Usuario.liga(k, padrao) ? ".on" : ""), null, h("i"));
+    const el = h("div.lin.linha.foc", { role: "switch" }, [txt(titulo, texto), ch]);
+    el._ok = () => { const v = !Usuario.liga(k, padrao); store(k, v ? 1 : 0); ch.classList.toggle("on", v); };
+    return el;
+  };
+  /** Limpar em dois apertos: o primeiro pede "Confirmar", o segundo apaga. */
+  const perigo = (k, f) => {
+    const nome = (x) => { el.lastChild.textContent = x; };
+    const el = botao("Limpar", { ico: "Delete", cls: "perigo", ok: () => {
+      if (certeza !== k) { certeza = k; el.classList.add("certeza"); nome("Confirmar"); setTimeout(() => { if (certeza === k && el.parentNode) { certeza = null; el.classList.remove("certeza"); nome("Limpar"); } }, 5000); return; }
+      certeza = null; f(); toast("Limpo"); desenhar(k);
     } });
     el.setAttribute("data-k", k);
     return el;
   };
+  const estado = () => (!Conta.conectado() ? "Entre para levar sua lista e onde parou para o celular, o PC e o site."
+    : Nuvem.sincronizando ? "Sincronizando agora…" : Nuvem.ultima() ? "Sincronizado às " + hora(Nuvem.ultima()) : "Ainda não sincronizou");
+  const desenharConta = () => {
+    const u = Conta.usuario(), vistos = Object.keys(Usuario.vistos()), series = {};
+    vistos.forEach((k) => { if (k[0] !== "f") series[k.split(":")[1]] = 1; });
+    const num = (n, t) => h("div", null, [h("b", { text: n.toLocaleString("pt-BR") }), t]);
+    const bs = u ? [botao("Sincronizar", { ico: "RefreshCw", ok: () => { toast("Sincronizando…"); Nuvem.sincronizar(true).then((ok) => { if (!ok) toast("Não deu para sincronizar agora. Confira a internet da TV."); }); } }),
+      botao("Sair", { ico: "LogOut", ok: () => dialogo("Sair da conta?", "O app continua funcionando nesta TV, só para de sincronizar.", [{ t: "Ficar", f: () => {} }, { t: "Sair", f: () => { Conta.sair(); toast("Você saiu da conta"); desenhar("conta"); } }]) })]
+      : [botao("Entrar ou criar conta", { ico: "UserPlus", pri: true, ok: () => abrirEntrar(() => desenhar("conta")) })];
+    bs[0].setAttribute("data-k", "conta");
+    return h("div.cartao.perfil", null, [
+      h("div.quem", null, [h("div.avatar" + (u ? ".on" : ""), null, u ? u.nome.trim().charAt(0).toUpperCase() : icone("User", 28)), h("div", null, [h("b", { text: u ? u.nome : "Visitante" }), h("p.estado", { text: estado() })])]),
+      h("div.nums", null, [num(Usuario.favs().filter((k) => k[0] !== "c").length, "Na lista"), num(vistos.filter((k) => k[0] === "f").length, "Filmes vistos"), num(Object.keys(series).length, "Séries vistas")]),
+      h("div.btns.linha", null, bs),
+    ]);
+  };
   const desenhar = (focar) => {
     esq.innerHTML = ""; dir._miolo.innerHTML = ""; esq._ultima = dir._ultima = null;
-    const u = Conta.usuario(), vistos = Object.keys(Usuario.vistos());
     esq.appendChild(h("div.h1", { text: "Ajustes" }));
-    const btn = u ? botao("Sair", { ico: "LogOut", ok: () => dialogo("Sair da conta?", "A Minha lista e o que você assistiu nesta TV continuam aqui.", [{ t: "Ficar", f: () => {} }, { t: "Sair", f: () => { Conta.sair(); toast("Você saiu da conta"); desenhar("conta"); } }]) })
-      : botao("Entrar ou criar conta", { ico: "User", pri: true, ok: () => abrirEntrar(() => desenhar("conta")) });
-    btn.setAttribute("data-k", "conta");
-    const num = (n, t) => h("div", null, [h("b", { text: n.toLocaleString("pt-BR") }), t]);
-    esq.appendChild(h("div.cartao.perfil", null, [
-      h("div.quem", null, [h("div.avatar" + (u ? ".on" : ""), null, u ? u.nome.trim().charAt(0).toUpperCase() : icone("User", 26)), h("div", null, [h("b", { text: u ? u.nome : "Visitante" }), h("p", { text: u ? "Conta conectada" : "Sem conta nesta TV" })])]),
-      h("div.nums", null, [num(Usuario.favs().filter((k) => k[0] !== "c").length, "Na lista"), num(vistos.filter((k) => k[0] === "f").length, "Filmes vistos"), num(vistos.filter((k) => k[0] === "e").length, "Episódios")]),
-      h("div.btns.linha", null, btn),
-    ]));
-    esq.appendChild(h("div.sobre", null, [h("img", { src: "logo.png" }), h("div", null, [h("b", { text: "Bad Wolf TV " + VERSAO_APP }), "TV " + Plataforma.nome, h("br"), "Imagens e fichas: TMDB (sem vínculo)"])]));
+    esq.appendChild(desenharConta());
+    esq.appendChild(h("div.sobre", null, [h("img", { src: "logo.png" }), h("div", null, [h("b", { text: "Bad Wolf TV · versão " + VERSAO_APP }), "Dados de filmes e séries do TMDB, que não endossa nem certifica este app."])]));
 
     const v = Usuario.versao();
-    const vs = (id, t) => { const el = pilula(t, v === id, () => { store("versao", id); desenhar(id); }); el.setAttribute("data-k", id); return el; };
+    const vs = (id) => { const el = pilula(nomeVersao(id), v === id, () => { store("versao", id); desenhar(id); }, v === id ? "Check" : null); el.setAttribute("data-k", id); return el; };
     const acao = (k, t, ico, f) => { const el = botao(t, { ico, ok: f }); el.setAttribute("data-k", k); return el; };
-    dir._miolo.appendChild(secao("REPRODUÇÃO", [linhaAj("Versão preferida", "Filmes e séries abrem nesta versão. Dá para trocar durante o vídeo.", [vs("dub", "Dublado"), vs("leg", "Legendado")])]));
-    dir._miolo.appendChild(secao("CATÁLOGO E VERSÃO", [
-      linhaAj("Catálogo", [plural(Cat.canais.length, "canal", "canais"), plural(Object.keys(Cat.filmePorId).length, "filme", "filmes"), plural(Object.keys(Cat.seriePorId).length, "série", "séries")].join("  ·  "),
-        [acao("cat", "Atualizar", "RefreshCw", () => { toast("Atualizando o catálogo…", 6000); recarregarCatalogo(true).then(() => { if (dir.parentNode) desenhar("cat"); }); })]),
-      linhaAj("Versão do aplicativo", "Instalada: " + VERSAO_APP, [acao("ver", "Procurar atualização", "RefreshCw", () => { toast("Procurando…"); Atualizador.verificar(true); })]),
+    dir._miolo.appendChild(secao("REPRODUÇÃO", [
+      linhaAj("Versão preferida", "Filmes e séries abrem nesta versão. Em cada título dá para trocar durante o vídeo.", [vs("dub"), vs("leg")]),
+      interruptor("abre_canal", false, "Abrir no último canal", "Ao abrir o app, já começa a tocar o último canal assistido."),
+      interruptor("setas_canal", true, "Setas ▲▼ trocam de canal", "No canal ao vivo, ▲ volta um canal e ▼ passa para o próximo."),
     ]));
-    const dados = [linhaAj("Histórico", "Continuar assistindo, já assistidos e canais recentes desta TV.", [perigo("hist", "Limpar", () => { ["progresso", "vistos", "canais_rec"].forEach((k) => store(k, null)); Nav.esquecer(); })])];
-    const rec = store("buscas") || [];
-    if (rec.length) dados.unshift(linhaAj("Buscas recentes", rec.join(", "), [perigo("buscas", "Limpar", () => { store("buscas", null); Nav.esquecer(); })]));
-    dir._miolo.appendChild(secao("MEUS DADOS", dados));
+    dir._miolo.appendChild(secao("CATÁLOGO E VERSÃO", [
+      linhaAj("Atualizar o catálogo", [plural(Cat.canais.length, "canal", "canais"), plural(Object.keys(Cat.filmePorId).length, "filme", "filmes"), plural(Object.keys(Cat.seriePorId).length, "série", "séries")].join("  ·  "),
+        [acao("cat", "Atualizar", "RefreshCw", () => { toast("Atualizando…", 6000); recarregarCatalogo(true).then(() => { if (dir.parentNode) desenhar("cat"); }); })]),
+      linhaAj("Procurar atualização", "Versão instalada: " + VERSAO_APP + ". O app também confere sozinho ao abrir.", [acao("ver", "Procurar", null, () => { toast("Procurando…"); Atualizador.verificar(true); })]),
+    ], "Os canais, filmes e séries chegam prontos do servidor e se atualizam sozinhos."));
+    const n = (store("buscas") || []).length;
+    dir._miolo.appendChild(secao("MEUS DADOS", [
+      linhaAj("Buscas recentes", n ? plural(n, "busca salva", "buscas salvas") : "Vazio", [perigo("buscas", () => { store("buscas", null); Nav.esquecer(); })]),
+      linhaAj("Histórico", "Continuar assistindo, já assistidos e canais recentes" + (Conta.conectado() ? ", aqui e na sua conta." : "."), [perigo("hist", () => { ["progresso", "vistos", "canais_rec"].forEach((k) => store(k, null)); Nuvem.historicoLimpo(); Nav.esquecer(); })]),
+    ], "Apaga o que está salvo nesta TV. Não dá para desfazer."));
     if (focar) Foco.definir($("[data-k='" + focar + "']", esq.parentNode) || focaveis(dir)[0]);
   };
   return {
@@ -2259,6 +2579,14 @@ function TelaAjustes() {
       ui.appendChild(esq); ui.appendChild(dir);
       desenhar();
       return null;
+    },
+    /** Só o cartão da conta muda (horário e números); o foco fica no mesmo botão. */
+    sincronizou() {
+      if (!esq.parentNode) return;
+      const velho = $(".perfil", esq), i = focaveis(velho).indexOf(Foco.atual), novo = desenharConta();
+      velho.parentNode.replaceChild(novo, velho);
+      if (esq._ultima && !document.contains(esq._ultima)) esq._ultima = null;
+      if (i >= 0) Foco.definir(focaveis(novo)[i] || focaveis(novo)[0]);
     },
     entrar() { return focaveis(esq)[0]; },
     voltar: voltarParaMenu,
@@ -2359,7 +2687,7 @@ const Player = {
   vigia: null, ultimoTempo: -1, paradoDesde: 0, reconexoes: 0,
   ui: null, esconderT: null,
   seekAlvo: null, seekT: null, seekInicio: 0, seekUltimo: 0,
-  zapIdx: -1, zapT: null,
+  zapIdx: -1, zapT: null, velocidade: 1, autoEps: 0,
   salvarT: 0,
 
   iniciar() {
@@ -2383,6 +2711,8 @@ const Player = {
     v.addEventListener("error", () => this.falhou("erro do vídeo " + (v.error ? v.error.code : "")));
     v.addEventListener("ended", () => this.terminou());
     v.addEventListener("timeupdate", () => this.tempo());
+    v.addEventListener("loadedmetadata", () => { this.aplicarVelocidade(); if (this.ui) { this.ui.atualizar(); this.ui.botoes(); } });
+    ["play", "pause"].forEach((x) => v.addEventListener(x, () => { if (this.ui) this.ui.botoes(); }));
     // o player da própria TV nem sempre manda "playing" no .ts ao vivo: conta como aberto quando o vídeo anda
     const abriu = () => { if (this.ativo && !this.tocouUmaVez && (v.currentTime > 0 || this.quadros() > 0)) { this.tocouUmaVez = true; this.jaTocou = true; this.reconexoes = 0; this.carregando(false); marcou(); } };
     v.addEventListener("timeupdate", abriu);
@@ -2608,14 +2938,14 @@ const Player = {
   abrirCanal(canais, idx, catLive) {
     const c = canais[idx];
     const mesmo = this.ativo && this.canalAtual && this.canalAtual.id === c.id;
-    this.canais = canais; this.idx = idx; this.canalAtual = c; this.catLive = catLive; this.item = null;
+    this.canais = canais; this.idx = idx; this.canalAtual = c; this.catLive = catLive; this.item = null; this.fila = [];
     if (!mesmo) { Usuario.canalAberto(c.id); this.comecar(c.f || [], true); }
     this.aoVivo = true;
     this.telaCheia();
   },
   /** Fila de itens {titulo, sub, v: {dub, leg} (fontes), chave, fenix}: um filme ou os episódios em ordem. */
   abrirFila(fila, idx, pos) {
-    this.canalAtual = null; this.fila = fila; this.filaIdx = idx;
+    this.canalAtual = null; this.fila = fila; this.filaIdx = idx; this.velocidade = 1;
     this.carregarItem(fila[idx], pos);
     this.telaCheia();
   },
@@ -2661,7 +2991,9 @@ const Player = {
 
   parar(trocando) {
     clearTimeout(this._abrirT); clearTimeout(this._reconT); clearInterval(this.vigia); clearTimeout(this.zapT); clearTimeout(this.seekT);
+    this.zapIdx = -1; this.seekAlvo = null;
     this.salvar(true);
+    if (!trocando) Nuvem.agora();
     if (this.hls) { try { this.hls.destroy(); } catch (e) { /* ignore */ } this.hls = null; }
     const v = this.video;
     if (v) { try { v.pause(); } catch (e) { /* ignore */ } v.removeAttribute("src"); try { v.load(); } catch (e) { /* ignore */ } }
@@ -2684,13 +3016,13 @@ const Player = {
     this.salvarT = Date.now();
     const pos = v.currentTime, dur = v.duration;
     if (pos < 10 && !forcar) return;
-    if (pos > dur * 0.92) { Usuario.marcarVisto(it.chave); Usuario.salvarProgresso(it.chave, null); return; }
+    if (pos > dur * 0.92) { Usuario.terminou(it.chave, dur); return; }
     if (pos > 10) Usuario.salvarProgresso(it.chave, { pos, dur, em: Date.now() });
   },
   terminou() {
     if (this.aoVivo) { this.falhou("fim da transmissão"); return; }
-    if (this.item && this.item.chave) { Usuario.marcarVisto(this.item.chave); Usuario.salvarProgresso(this.item.chave, null); }
-    if (this.fila && this.filaIdx + 1 < this.fila.length) { this.irPara(this.filaIdx + 1); return; }
+    if (this.item && this.item.chave) Usuario.terminou(this.item.chave, this.video.duration || 0);
+    if (this.fila && this.filaIdx + 1 < this.fila.length) { if (this.ui) this.ui.proximo(); else this.irPara(this.filaIdx + 1); return; }
     Telas.voltar();
   },
   semFonte() {
@@ -2706,21 +3038,28 @@ const Player = {
     const seg = (Date.now() - this.seekInicio) / 1000;
     return seg < 1.5 ? 10 : seg < 3 ? 30 : seg < 5 ? 60 : 300;
   },
-  pular(dir) {
+  aplicarVelocidade() { const v = this.video, x = this.aoVivo ? 1 : this.velocidade; try { v.defaultPlaybackRate = x; v.playbackRate = x; } catch (e) { /* esta TV não muda a velocidade */ } },
+  /** Escolhe o ponto para onde ir; o vídeo só pula [espera] ms depois do último aperto. Sem [passo], segurar vai mais rápido. */
+  pular(dir, passo, espera) {
     const v = this.video;
     if (!v.duration || !isFinite(v.duration)) return;
     const agora = Date.now();
-    if (this.seekAlvo == null || agora - this.seekUltimo > 700) { this.seekAlvo = v.currentTime; this.seekInicio = agora; }
+    if (this.seekAlvo == null) this.seekAlvo = v.currentTime;
+    if (agora - this.seekUltimo > 700) this.seekInicio = agora;
     this.seekUltimo = agora;
-    this.seekAlvo = Math.max(0, Math.min(v.duration - 3, this.seekAlvo + dir * this.passoSeek()));
+    this.seekAlvo = Math.max(0, Math.min(v.duration - 3, this.seekAlvo + dir * (passo || this.passoSeek())));
     clearTimeout(this.seekT);
-    this.seekT = setTimeout(() => {
-      try { v.currentTime = this.seekAlvo; } catch (e) { /* ignore */ }
-      this.seekAlvo = null;
-      if (this.ui) this.ui.atualizar();
-    }, 600);
-    if (this.ui) { this.ui.mostrar(4000); this.ui.atualizar(); }
+    this.seekT = setTimeout(() => this.confirmarPulo(), espera || 600);
+    if (this.ui) this.ui.atualizar();
   },
+  confirmarPulo() {
+    clearTimeout(this.seekT);
+    if (this.seekAlvo == null) return;
+    try { this.video.currentTime = this.seekAlvo; } catch (e) { /* ignore */ }
+    this.seekAlvo = null;
+    if (this.ui) this.ui.atualizar();
+  },
+  desistirPulo() { clearTimeout(this.seekT); this.seekAlvo = null; if (this.ui) this.ui.atualizar(); },
 
   // ---------- troca de canal na tela cheia ----------
   zap(delta) {
@@ -2729,171 +3068,377 @@ const Player = {
     this.zapIdx = (base + delta + this.canais.length) % this.canais.length;
     if (this.ui) this.ui.zap(this.canais[this.zapIdx], this.zapIdx);
     clearTimeout(this.zapT);
-    this.zapT = setTimeout(() => {
-      const i = this.zapIdx; this.zapIdx = -1;
-      if (i === this.idx) { if (this.ui) this.ui.textos(); return; }
-      this.idx = i; this.canalAtual = this.canais[i];
-      Usuario.canalAberto(this.canalAtual.id);
-      this.comecar(this.canalAtual.f || [], true);
-      if (this.ui) this.ui.trocou();
-    }, 700);
+    this.zapT = setTimeout(() => this.sintonizar(this.zapIdx), 700);
   },
+  /** Troca de verdade para o canal [i] da lista. */
+  sintonizar(i) {
+    clearTimeout(this.zapT);
+    this.zapIdx = -1;
+    const c = this.canais[i];
+    if (!c) return;
+    if (i === this.idx && this.tentIdx < this.tentativas.length) { if (this.ui) this.ui.trocou(); return; }
+    this.idx = i; this.canalAtual = c;
+    Usuario.canalAberto(c.id);
+    this.comecar(c.f || [], true);
+    if (this.ui) this.ui.trocou();
+  },
+  desistirZap() { clearTimeout(this.zapT); this.zapIdx = -1; if (this.ui) this.ui.desistiuZap(); },
 };
 
-/** Barra e avisos do player em tela cheia (na camada de cima; a #ui some para o vídeo aparecer inteiro). */
+/**
+ * Controles do player, iguais aos do Android TV: em cima a logo do título (ou o nome); no meio, voltar 10 s / play /
+ * avançar 10 s (no ao vivo, canal anterior / próximo); embaixo, a barra de tempo e as pílulas. O controle anda em três
+ * andares: meio, barra de tempo e pílulas. Fica na camada de cima; a #ui some para o vídeo aparecer inteiro.
+ */
+const VELOCIDADES = [0.75, 1, 1.25, 1.5, 2];
+const nomeVelocidade = (v) => (v === 1 ? "normal" : v + "x");
+const TELAS = [["contain", "Original"], ["cover", "Preencher (corta as bordas)"], ["fill", "Esticar"]];
+const nomeVersao = (v) => (v === "leg" ? "Legendado" : "Dublado");
+/** Nome da lista do canal: a de onde foi aberto (ex.: "Principais") ou a categoria dele. */
+function nomeListaCanal(c) {
+  const id = Player.catLive;
+  if (id === "rec") return "Recentes";
+  if (id === "fav") return "Minha lista";
+  const acha = (x) => (Cat.categorias.canais.filter((g) => g.id === x)[0] || {}).nome;
+  return (id && acha(id)) || acha(c.c) || "Ao vivo";
+}
+
 function TelaPlayer() {
-  const P = Player;
-  const anterior = Telas.topo();
-  let raiz, pe, info, vod, posB, bufB, bola, tAtual, tTotal, bts, centro, fontesBox = null, erroBox = null, zapando = false;
-  const naBarra = () => !!(Foco.atual && bts && bts.contains(Foco.atual));
-  const soltar = () => { Foco.soltar(); };
-  const tirarFontes = () => { if (!fontesBox) return; fontesBox.remove(); fontesBox = null; soltar(); };
-  /** Lista das fontes (e de como cada uma é aberta); OK troca na hora. */
-  const abrirFontes = () => {
-    tirarFontes();
-    const col = rola("y", "linhas", { folga: 60 });
-    let atual = null;
-    P.tentativas.forEach((t, i) => {
-      const el = h("div.fonte.foc.linha" + (i === P.tentIdx ? ".sel" : ""), null, [(i === P.tentIdx ? "▶ " : "") + "Fonte " + (i + 1), h("span", { text: [t.tipo, t.q].filter(Boolean).join(" · ") })]);
-      el._ok = () => { const pos = P.aoVivo ? 0 : P.video.currentTime; tirarFontes(); P.tentIdx = i; P.reconexoes = 0; if (pos > 5) P._retomar = pos; P.tentar(); ui.textos(); ui.mostrar(4000); };
-      if (i === P.tentIdx) atual = el;
+  const P = Player, anterior = Telas.topo();
+  let raiz, ctl, logoBox, cima, titulo, agl, meio, tocar, tempo, ir, tAtual, tTotal, trilho, posB, bufB, bola, pils, dir, faixa, centro;
+  let aberto = false, lado = null, cartao = null, faixaManual = false, escT = null, faixaT = null, cartaoT = null, assinatura = "", logoDe = null;
+  const filme = () => !P.aoVivo && P.item;
+  const chaveLista = () => (P.aoVivo ? P.canalAtual && "c:" + P.canalAtual.id : P.item && P.item.lista);
+
+  // ---------- mostrar e esconder ----------
+  const contar = (ms) => {
+    clearTimeout(escT);
+    // pausado, os controles ficam na tela
+    escT = setTimeout(() => { if (P.video.paused && P.tocouUmaVez) contar(); else esconder(); }, ms || 5000);
+  };
+  const mostrar = (foco, ms) => {
+    if (lado || cartao) return;
+    esconderFaixa();
+    const ja = aberto;
+    aberto = true;
+    ctl.classList.remove("hidden");
+    textos(); botoes(); ui.atualizar();
+    if (foco || !ja || !Foco.atual || !ctl.contains(Foco.atual)) Foco.definir(foco || (tocar && tocar.parentNode ? tocar : focaveis(ctl)[0]));
+    contar(ms);
+  };
+  const esconder = () => {
+    clearTimeout(escT);
+    aberto = false;
+    ctl.classList.add("hidden");
+    if (Foco.atual && ctl.contains(Foco.atual)) Foco.soltar();
+  };
+  const esconderFaixa = () => { clearTimeout(faixaT); faixa.classList.add("hidden"); faixaManual = false; };
+  /** Faixa do canal: logo, número, nome, "Agora" e "A seguir" (ao abrir o canal, com ◀▶ e ao trocar com ▲▼). */
+  const mostrarFaixa = (ms, c, i, sozinha) => {
+    c = c || P.canalAtual; if (i == null) i = P.idx;
+    if (!c || cartao || lado) return;
+    esconder();
+    const ps = Cat.programas(c), t = Date.now(), cur = ps.filter((p) => p.ini <= t && t < p.fim)[0], prox = ps.filter((p) => p.ini > t)[0];
+    faixa.innerHTML = "";
+    if (c.l) faixa.appendChild(logoCanal(c));
+    faixa.appendChild(h("div.tx", null, [
+      h("div.cima", { text: (i + 1) + " · " + nomeListaCanal(c) }), h("h2.corta", { text: c.n }),
+      cur ? h("div.ag.corta", { text: "Agora · " + cur.t + "  (" + hora(cur.ini) + " – " + hora(cur.fim) + ")" }) : null,
+      prox ? h("div.dp.corta", { text: "A seguir · " + hora(prox.ini) + "  " + prox.t }) : null,
+      Usuario.ehFav("c:" + c.id) ? h("div.dp", { text: "Na Minha lista" }) : null,
+    ]));
+    faixa.classList.remove("hidden");
+    faixaManual = !sozinha;
+    clearTimeout(faixaT);
+    faixaT = setTimeout(esconderFaixa, ms);
+  };
+
+  // ---------- textos ----------
+  const textos = () => {
+    const c = P.canalAtual, it = P.item;
+    if (P.aoVivo && c) {
+      const t = Date.now(), cur = Cat.programas(c).filter((p) => p.ini <= t && t < p.fim)[0];
+      logoBox.innerHTML = ""; logoDe = null;
+      cima.textContent = (P.idx + 1) + "  ·  " + nomeListaCanal(c);
+      titulo.textContent = c.n;
+      agl.textContent = cur ? "Agora · " + cur.t + "  (" + hora(cur.ini) + " – " + hora(cur.fim) + ")" : "";
+    } else if (it) {
+      const temLogo = !!logoBox.firstChild, linha = [it.ep, it.nome].filter(Boolean).join("  ·  ");
+      cima.textContent = temLogo ? "" : it.ep ? it.titulo + "  ·  " + it.ep : it.sub || "";
+      titulo.textContent = temLogo ? "" : it.nome || it.titulo;
+      agl.textContent = temLogo ? linha || it.sub || "" : "";
+      buscarLogo(it);
+    }
+    [cima, titulo, agl].forEach((x) => { x.style.display = x.textContent ? "" : "none"; });
+  };
+  /** Logo oficial do título no lugar do nome escrito; sem logo, fica o nome. */
+  const buscarLogo = (it) => {
+    const id = it.tmdb && it.tmdb();
+    if (!id || !Tmdb.temChave || logoDe === it.tipo + id) return;
+    const meu = logoDe = it.tipo + id;
+    logoBox.innerHTML = "";
+    Tmdb.logo(it.tipo, id).then((l) => {
+      if (!l || logoDe !== meu || !logoBox.parentNode) return;
+      const im = h("img.logo-t", { alt: it.titulo, crossOrigin: "anonymous" });
+      im.onload = () => { if (logoDe !== meu) return; if (logoEscura(im)) im.classList.add("clara"); logoBox.innerHTML = ""; logoBox.appendChild(im); textos(); };
+      im.src = img(l, "w500");
+    }).catch(() => { if (logoDe === meu) logoDe = null; });
+  };
+
+  // ---------- botões ----------
+  const redondo = (ico, nome, cls, tam, ok) => { const el = h("div.rd.foc" + (cls ? "." + cls : ""), { "aria-label": nome }, icone(ico, tam)); el._ok = ok; return el; };
+  const pausar = () => {
+    const v = P.video;
+    if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause();
+    setTimeout(botoes, 0);
+  };
+  const faixasDe = (tipo) => { try { const l = P.video[tipo]; return l ? Array.prototype.slice.call(l) : []; } catch (e) { return []; } };
+  const montarMeio = () => {
+    meio.innerHTML = "";
+    tocar = null;
+    if (P.aoVivo) {
+      if (P.canais.length > 1) [redondo("SkipBack", "Canal anterior", "", 22, () => P.zap(-1)), redondo("SkipForward", "Próximo canal", "", 22, () => P.zap(1))].forEach((x) => meio.appendChild(x));
+      return;
+    }
+    const pulo = (ico, nome, d) => { const el = redondo(ico, nome, "pulo", 38, () => { P.pular(d, 10); contar(); }); el.appendChild(h("b", { text: "10" })); return el; };
+    [pulo("RotateCcw", "Voltar 10 segundos", -1), tocar = redondo("Pause", "Pausar", "tocar", 28, pausar), pulo("RotateCw", "Avançar 10 segundos", 1)].forEach((x) => meio.appendChild(x));
+    meio._ultimo = tocar;
+  };
+  const botoes = () => {
+    if (!raiz) return;
+    if (tocar) {
+      const parado = P.video.paused;
+      tocar.innerHTML = "";
+      tocar.appendChild(icone(parado ? "Play" : "Pause", 28, { cheio: true }));
+      tocar.setAttribute("aria-label", parado ? "Continuar" : "Pausar");
+    }
+    const it = P.item, v = it && it.v, k = chaveLista(), serie = filme() && P.fila.length > 1;
+    const l = [];
+    if (P.aoVivo && P.canais.length > 1) l.push(["Canais", "Tv", () => painelCanais()]);
+    if (serie) l.push(["Episódios", "ListVideo", painelEpisodios]);
+    if (faixasDe("textTracks").length) l.push(["Legendas", "Captions", painelLegendas]);
+    if (faixasDe("audioTracks").length > 1) l.push(["Áudio", "Volume2", painelAudio]);
+    if (filme() && temVersao(v, "dub") && temVersao(v, "leg")) l.push([nomeVersao(Usuario.versao()), "Languages", painelVersao]);
+    l.push(["Fonte", "MonitorPlay", painelFontes], ["Tela", "Maximize", painelTela]);
+    if (filme()) l.push(["Velocidade", "Gauge", painelVelocidade]);
+    if (k) l.push(["Minha lista", Usuario.ehFav(k) ? "Check" : "Plus", () => { toast(Usuario.trocarFav(k) ? "Adicionado à Minha lista" : "Tirado da Minha lista"); botoes(); }]);
+    const ass = JSON.stringify([l.map((x) => [x[0], x[1]]), P.filaIdx, P.aoVivo]);
+    if (ass === assinatura) return;
+    assinatura = ass;
+    const linha = pils.closest(".linha"), pos = Foco.atual && linha.contains(Foco.atual) ? focaveis(linha).indexOf(Foco.atual) : -1;
+    pils._miolo.innerHTML = ""; dir.innerHTML = ""; linha._ultimo = null;
+    l.forEach((x) => { const el = h("div.bp.foc", null, [icone(x[1], 17), x[0]]); el._ok = x[2]; pils._miolo.appendChild(el); });
+    if (serie && P.filaIdx > 0) dir.appendChild(redondo("SkipBack", "Episódio anterior", "p", 18, () => P.irPara(P.filaIdx - 1)));
+    if (serie && P.fila[P.filaIdx + 1]) { const el = h("div.bp.pri.foc", null, [icone("SkipForward", 17, { cheio: true }), "Próximo episódio"]); el._ok = () => P.irPara(P.filaIdx + 1); dir.appendChild(el); }
+    if (pos >= 0) { const fs = focaveis(linha); Foco.definir(fs[Math.min(pos, fs.length - 1)]); }
+  };
+
+  // ---------- painel do lado direito ----------
+  const fecharPainel = (voltou) => {
+    if (!lado) return;
+    const f = lado._fechou;
+    lado.remove(); lado = null;
+    Foco.soltar();
+    if (voltou && f) f();
+  };
+  const painel = (nome, ops, aoFechar) => {
+    fecharPainel(); esconder(); esconderFaixa();
+    const col = rola("y", "linhas", { folga: 120 });
+    let foco = null;
+    ops.forEach((o) => {
+      const el = h("div.op.foc.linha" + (o.sel ? ".sel" : ""), null, [h("div", null, [o.t, o.d ? h("span", { text: o.d }) : null]), o.sel ? icone("Check", 18) : null]);
+      el._ok = () => { fecharPainel(); if (o.ok) o.ok(); };
+      if (o.sel && !foco) foco = el;
       col._miolo.appendChild(el);
     });
-    fontesBox = h("div.fontes", null, [h("h3", { text: "Fontes" }), h("p", { text: P.tentativas.length ? "OK troca  ·  Voltar fecha" : "Nenhuma fonte por enquanto" }), col]);
-    raiz.appendChild(fontesBox);
-    ui.esconder();
-    Foco.definir(atual || focaveis(col)[0]);
+    lado = h("div.lado", null, [h("h3", { text: nome.toUpperCase() }), col]);
+    lado._fechou = aoFechar || null;
+    raiz.appendChild(lado);
+    Foco.definir(foco || focaveis(col)[0]);
   };
-  const pausar = () => { const v = P.video; if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); ui.mostrar(3000); } else { v.pause(); ui.mostrar(600000); } ui.botoes(); };
+  const painelCanais = (aoFechar) => {
+    // lista enorme ("Todos"): os 80 de cada lado do canal de agora
+    const ini = Math.max(0, P.idx - 80), t = Date.now();
+    painel(nomeListaCanal(P.canalAtual), P.canais.slice(ini, P.idx + 81).map((c, j) => {
+      const i = ini + j, cur = Cat.programas(c).filter((p) => p.ini <= t && t < p.fim)[0];
+      return { t: (i + 1) + "   " + c.n, d: cur && cur.t, sel: i === P.idx, ok: () => { if (i !== P.idx || cartaoErro) P.sintonizar(i); } };
+    }), aoFechar);
+  };
+  const painelEpisodios = () => {
+    const prog = Usuario.progresso(), vistos = Usuario.vistos();
+    painel(P.item.titulo, P.fila.map((it, i) => {
+      const p = prog[it.chave];
+      return { t: [it.ep, it.nome].filter(Boolean).join("  "), d: vistos[it.chave] ? "Visto" : p && p.dur ? "Parou em " + Math.round(100 * p.pos / p.dur) + "%" : null, sel: i === P.filaIdx, ok: () => { if (i !== P.filaIdx) P.irPara(i); } };
+    }));
+  };
+  const painelVersao = () => painel("Versão", ["dub", "leg"].map((v) => ({ t: nomeVersao(v), sel: Usuario.versao() === v, ok: () => { if (Usuario.versao() !== v) { P.trocarVersao(); botoes(); } } })));
+  const painelFontes = () => {
+    const l = P.tentativas;
+    if (!l.length) { toast("Ainda procurando onde tocar este item."); return; }
+    painel("Fonte", l.map((t, i) => ({
+      t: "Fonte " + (i + 1) + " de " + l.length + (i === P.tentIdx ? "  (tocando)" : ""), d: [t.q, t.tipo, (Saude.host(t.orig || t.url) || "").replace(/^www\./, "")].filter(Boolean).join(" · "), sel: i === P.tentIdx,
+      ok: () => { if (i === P.tentIdx) return; const pos = P.aoVivo ? 0 : P._retomar || P.video.currentTime; P.tentIdx = i; P.reconexoes = 0; if (pos > 5) P._retomar = pos; P.tentar(); },
+    })));
+  };
+  const painelTela = () => { const a = P.video.style.objectFit || "contain"; painel("Formato da tela", TELAS.map((x) => ({ t: x[1], sel: x[0] === a, ok: () => { P.video.style.objectFit = x[0]; } }))); };
+  const painelVelocidade = () => painel("Velocidade", VELOCIDADES.map((x) => ({ t: nomeVelocidade(x), sel: x === P.velocidade, ok: () => { P.velocidade = x; P.aplicarVelocidade(); } })));
+  const nomeFaixa = (f, i) => f.label || { por: "Português", pt: "Português", eng: "Inglês", en: "Inglês", spa: "Espanhol", es: "Espanhol" }[(f.language || "").slice(0, 3)] || f.language || "Faixa " + (i + 1);
+  const painelLegendas = () => {
+    const l = faixasDe("textTracks"), ligada = l.filter((f) => f.mode === "showing")[0];
+    const por = (x) => l.forEach((f) => { f.mode = f === x ? "showing" : "disabled"; });
+    painel("Legendas", [{ t: "Desligadas", sel: !ligada, ok: () => por(null) }].concat(l.map((f, i) => ({ t: nomeFaixa(f, i), sel: f === ligada, ok: () => por(f) }))));
+  };
+  const painelAudio = () => { const l = faixasDe("audioTracks"); painel("Áudio", l.map((f, i) => ({ t: nomeFaixa(f, i), sel: !!f.enabled, ok: () => l.forEach((x) => { x.enabled = x === f; }) }))); };
+
+  // ---------- cartões ----------
+  let cartaoErro = false;
+  const tirarCartao = () => { clearInterval(cartaoT); if (cartao) { cartao.remove(); cartao = null; Foco.soltar(); } cartaoErro = false; };
+  const btTexto = (t, ok) => { const el = h("div.bt.foc", { text: t }); el._ok = ok; return el; };
+
   const ui = {
-    mostrar(ms) {
-      pe.classList.remove("hidden");
-      clearTimeout(P.esconderT);
-      P.esconderT = setTimeout(() => {
-        if (naBarra()) { soltar(); }
-        if (!P.video.paused || P.aoVivo) ui.esconder();
-      }, ms || 5000);
-    },
-    esconder() { pe.classList.add("hidden"); if (naBarra()) soltar(); },
-    visivel() { return !pe.classList.contains("hidden"); },
-    /** Canal (o que toca ou o que está sendo escolhido com ▲▼) ou título. */
-    textos(canal, idx) {
-      info.innerHTML = "";
-      if (P.aoVivo && (canal || P.canalAtual)) {
-        const c = canal || P.canalAtual, i = canal ? idx : P.idx, ps = Cat.programas(c), t = Date.now();
-        const cur = ps.filter((p) => p.ini <= t && t < p.fim)[0], prox = ps.filter((p) => p.ini > t)[0];
-        const cat = Cat.categorias.canais.filter((x) => x.id === c.c)[0];
-        info.appendChild(logoCanal(c));
-        info.appendChild(h("div.tx", null, [
-          h("div.cima", { text: [i + 1, cat && cat.nome].filter(Boolean).join("  ·  ") }), h("h2.corta", { text: c.n }),
-          h("div.ag.corta", { text: cur ? "Agora  ·  " + cur.t + "  (" + hora(cur.ini) + " – " + hora(cur.fim) + ")" : "Ao vivo" }),
-          h("div.dp.corta", { text: prox ? "A seguir  ·  " + hora(prox.ini) + "  " + prox.t : "" }),
-        ]));
-        info.appendChild(h("div.dp", { text: "▲▼ canal   ◀▶ fontes" }));
-      } else if (P.item) info.appendChild(h("div.tx", null, [h("h2.corta", { text: P.item.titulo }), h("div.ag.corta", { text: P.item.sub || "" })]));
-    },
-    botoes() {
-      if (P.aoVivo) return;
-      const i = naBarra() ? focaveis(bts).indexOf(Foco.atual) : -1, v = P.item && P.item.v;
-      bts.innerHTML = "";
-      const add = (t, ico, ok) => bts.appendChild(botao(t, { ico, ok }));
-      add(P.video.paused && P.tocouUmaVez ? "Continuar" : "Pausar", P.video.paused && P.tocouUmaVez ? "Play" : "Pause", pausar);
-      if (P.fila[P.filaIdx + 1]) add("Próximo episódio", "SkipForward", () => P.irPara(P.filaIdx + 1));
-      if (temVersao(v, "dub") && temVersao(v, "leg")) add("Áudio: " + (Usuario.versao() === "dub" ? "Dublado" : "Legendado"), "Languages", () => { P.trocarVersao(); ui.textos(); ui.botoes(); ui.mostrar(6000); });
-      add("Fontes", "ListVideo", abrirFontes);
-      bts.appendChild(h("span.dica", { text: "OK pausa   ◀▶ volta e avança (segure para ir mais rápido)   ▼ opções" }));
-      if (i >= 0) Foco.definir(focaveis(bts)[Math.min(i, focaveis(bts).length - 1)]);
-    },
+    textos, botoes,
     atualizar() {
-      if (P.aoVivo) return;
-      const v = P.video, d = v.duration;
-      if (!d || !isFinite(d)) return;
-      const cur = P.seekAlvo != null ? P.seekAlvo : v.currentTime;
-      posB.style.width = bola.style.left = (100 * cur / d) + "%";
-      try { if (v.buffered.length) bufB.style.width = (100 * v.buffered.end(v.buffered.length - 1) / d) + "%"; } catch (e) { /* ignore */ }
+      if (P.aoVivo || !aberto) return;
+      const v = P.video, d = v.duration, sabe = d && isFinite(d), cur = P.seekAlvo != null ? P.seekAlvo : P._retomar || v.currentTime || 0;
+      const f = sabe ? Math.min(1, cur / d) : 0;
+      posB.style.width = bola.style.left = (100 * f) + "%";
+      try { if (sabe && v.buffered.length) bufB.style.width = (100 * v.buffered.end(v.buffered.length - 1) / d) + "%"; } catch (e) { /* ignore */ }
       tAtual.textContent = relogio(cur);
-      tTotal.textContent = "-" + relogio(d - cur);
+      tTotal.textContent = sabe ? relogio(d) : "--:--";
+      const indo = P.seekAlvo != null;
+      ir.style.visibility = indo ? "visible" : "hidden";
+      if (indo) {
+        ir.textContent = "Ir para " + relogio(cur);
+        ir.style.marginLeft = Math.round(Math.max(0, Math.min(tempo.offsetWidth - ir.offsetWidth, trilho.offsetLeft + f * trilho.offsetWidth - ir.offsetWidth / 2))) + "px";
+      }
     },
+    /** Abrindo ou esperando dados: o círculo fica no meio, no lugar dos botões. */
     carregando(on) {
       centro.classList.toggle("hidden", !on);
-      if (on) $("p", centro).textContent = P.tocouUmaVez || P.jaTocou ? "" : "Abrindo " + (P.aoVivo && P.canalAtual ? P.canalAtual.n : P.item ? P.item.titulo : "") + "…";
+      meio.style.visibility = on ? "hidden" : "";
+      if (!on) return;
+      const nome = P.aoVivo && P.canalAtual ? P.canalAtual.n : P.item ? P.item.titulo : "";
+      centro.classList.toggle("mini", P.jaTocou && !P.reconexoes);
+      $("p", centro).textContent = P.reconexoes ? "Reconectando…" : "Abrindo " + nome + "…";
     },
-    zap(c, i) { zapando = true; ui.textos(c, i); ui.mostrar(3500); },
-    trocou() { zapando = false; if (erroBox) { erroBox.remove(); erroBox = null; soltar(); } ui.textos(); ui.botoes(); ui.mostrar(4000); },
+    zap(c, i) { mostrarFaixa(8000, c, i); },
+    trocou() {
+      tirarCartao(); fecharPainel();
+      assinatura = "";
+      if (P.aoVivo) mostrarFaixa(5000, null, null, true); else { if (aberto) { textos(); botoes(); contar(); } else mostrar(); }
+    },
+    desistiuZap() { esconderFaixa(); },
+    /** Acabou o episódio: cartão do próximo, que começa sozinho em 10 s. */
+    proximo() {
+      esconder(); fecharPainel();
+      const i = P.filaIdx + 1, n = P.fila[i];
+      if (P.autoEps >= 7) { // 7 seguidos sem tocar no controle: pergunta antes de continuar
+        painel("Ainda está assistindo?", [{ t: "Continuar assistindo", d: [n.ep, n.nome].filter(Boolean).join(" · "), sel: true, ok: () => { P.autoEps = 0; P.irPara(i); } }, { t: "Sair", ok: () => Telas.voltar() }], () => Telas.voltar());
+        return;
+      }
+      let falta = 10;
+      const relog = h("div", { text: "Começa em 10 s" }), auto = P.autoEps;
+      const agora = btTexto("Assistir agora", () => { P.autoEps = 0; P.irPara(i); });
+      cartao = h("div.cartao-prox", null, [h("small", { text: "PRÓXIMO EPISÓDIO" }), h("b", { text: [n.ep, n.nome].filter(Boolean).join(" · ") }), relog,
+        h("div.btns.linha", null, [agora, btTexto("Cancelar", () => { tirarCartao(); mostrar(); })])]);
+      raiz.appendChild(cartao);
+      Foco.definir(agora);
+      cartaoT = setInterval(() => { if (--falta > 0) { relog.textContent = "Começa em " + falta + " s"; return; } P.autoEps = auto + 1; P.irPara(i); }, 1000);
+    },
     erro() {
       ui.carregando(false);
-      ui.esconder(); tirarFontes();
-      if (erroBox) erroBox.remove();
-      const de = botao("Tentar de novo", { ico: "RefreshCw", pri: true, ok: () => { erroBox.remove(); erroBox = null; soltar(); if (P.aoVivo) P.comecar(P.canalAtual.f || [], true); else P.carregarItem(P.item, P._retomar || 0); } });
-      erroBox = h("div.dialog", null, h("div.box", null, [
-        h("h2", { text: P.aoVivo ? "Este canal não está abrindo agora" : "Este vídeo não está abrindo agora" }), h("p", { text: P.aoVivo ? "Tente de novo ou escolha outra opção do canal." : "Tente de novo daqui a pouco ou escolha outro título." }),
-        h("div.btns.linha", null, [de, botao("Voltar", { ok: () => Telas.voltar() })]),
-      ]));
-      raiz.appendChild(erroBox);
+      esconder(); esconderFaixa(); fecharPainel(); tirarCartao();
+      cartaoErro = true;
+      const de = btTexto("Tentar de novo", () => { tirarCartao(); if (P.aoVivo) P.comecar(P.canalAtual.f || [], true); else P.carregarItem(P.item, P._retomar || 0); });
+      const bs = [de];
+      if (P.aoVivo && P.canais.length > 1) bs.push(btTexto("Outro canal", () => { cartao.remove(); cartao = null; painelCanais(() => ui.erro()); }));
+      if (filme() && P.fila[P.filaIdx + 1]) bs.push(btTexto("Próximo episódio", () => P.irPara(P.filaIdx + 1)));
+      bs.push(btTexto("Voltar", () => Telas.voltar()));
+      cartao = h("div.erro", null, [h("h4", { text: "Este conteúdo não está abrindo agora" }), h("p", { text: "Tente de novo ou escolha outro." }), h("div.btns.linha", null, bs)]);
+      raiz.appendChild(cartao);
       Foco.definir(de);
     },
   };
   return {
+    player: true,
     montar() {
       $("#ui").classList.add("hidden");
-      info = h("div.quem2"); bts = h("div.botoes.linha");
-      vod = h("div" + (P.aoVivo ? ".hidden" : ""), null, [
-        h("div.trilho", null, [bufB = h("i"), posB = h("i.pos"), bola = h("b", { style: { left: "0" } })]),
-        h("div.tempos", null, [tAtual = h("span", { text: "00:00" }), tTotal = h("span")]), bts]);
-      pe = h("div.pe", null, [info, vod]);
-      centro = h("div.centro", null, [h("div.spinner"), h("p")]);
-      raiz = h("div.pl", null, [centro, pe]);
+      logoBox = h("div"); cima = h("div.cima"); titulo = h("h2.corta"); agl = h("div.agl.corta");
+      meio = h("div.meio.linha.lembra");
+      ir = h("div.ir");
+      trilho = h("div.trilho", null, [h("i.todo"), bufB = h("i.pronto"), posB = h("i"), bola = h("b", { style: { left: "0" } })]);
+      tempo = h("div.tempo.foc.linha", { "aria-label": "Barra de tempo" }, [tAtual = h("span", { text: "00:00" }), trilho, tTotal = h("span", { text: "--:--" })]);
+      tempo._ok = () => { if (P.seekAlvo != null) P.confirmarPulo(); else pausar(); };
+      pils = rola("x", "", { folga: 24 }); dir = h("div.dir");
+      const pe = h("div.pe", null, [P.aoVivo ? null : ir, P.aoVivo ? null : tempo, h("div.botoes.linha.lembra", null, [pils, dir])]);
+      ctl = h("div.linhas.hidden", null, [h("div.sup", null, [logoBox, cima, titulo, agl]), meio, pe]);
+      ctl._sai = { up: () => null, down: () => null };
+      faixa = h("div.faixa.hidden");
+      centro = h("div.centro.hidden", null, [h("div.spinner"), h("p")]);
+      raiz = h("div.pl", null, [centro, faixa, ctl]);
       const ov = $("#overlay");
       ov.insertBefore(raiz, ov.firstChild);
       P.ui = ui;
-      ui.textos(); ui.botoes(); ui.atualizar();
-      ui.mostrar(P.aoVivo ? 4000 : 5000);
+      P.autoEps = 0;
+      montarMeio();
       ui.carregando(!(P.ativo && P.tocouUmaVez));
+      if (P.aoVivo) mostrarFaixa(5000, null, null, true); else mostrar();
       return null;
     },
+    /** Controle com ponteiro (LG): mexer mostra os botões; clicar fora deles também. */
+    ponteiro() { if (!aberto) mostrar(); else contar(); },
     tecla(e) {
-      const k = e.keyCode;
-      if (erroBox || fontesBox) return false; // navegação normal
-      if (k === KEY.PLAY) { if (P.video.paused) pausar(); return true; }
-      if (k === KEY.PAUSE) { if (!P.video.paused) pausar(); return true; }
-      if (k === KEY.PLAYPAUSE) { pausar(); return true; }
+      const k = e.keyCode, esq = k === KEY.LEFT, di = k === KEY.RIGHT, cimaT = k === KEY.UP, baixo = k === KEY.DOWN;
+      P.autoEps = 0;
       if (k === KEY.STOP) { Telas.voltar(); return true; }
-      const sobe = KEY.CH_UP.indexOf(k) >= 0, desce = KEY.CH_DOWN.indexOf(k) >= 0;
-      if (P.aoVivo) {
-        if (k === KEY.OK) { if (!e.repeat) { if (ui.visivel() && !zapando) ui.esconder(); else { ui.textos(); ui.mostrar(6000); } } return true; }
-        if (k === KEY.UP || k === KEY.DOWN || sobe || desce) { P.zap(k === KEY.DOWN || sobe ? 1 : -1); return true; }
-        if (k === KEY.LEFT || k === KEY.RIGHT) { abrirFontes(); return true; }
+      // o painel e os cartões ficam com o foco: as setas que sairiam deles não fazem nada
+      if (lado) return esq || di;
+      if (cartao) return cimaT || baixo;
+      if (k === KEY.PLAY || k === KEY.PAUSE || k === KEY.PLAYPAUSE) { if (k === KEY.PLAYPAUSE || (k === KEY.PLAY) === P.video.paused) pausar(); mostrar(); return true; }
+      if ((k === KEY.RW || k === KEY.FF) && !P.aoVivo) { P.pular(k === KEY.FF ? 1 : -1, 30); mostrar(tempo); return true; }
+      const mais = KEY.CH_UP.indexOf(k) >= 0, menos = KEY.CH_DOWN.indexOf(k) >= 0;
+      if (mais || menos) { if (P.aoVivo) P.zap(mais ? 1 : -1); else P.irPara(P.filaIdx + (mais ? 1 : -1)); return true; }
+      // escolhendo o canal com ▲▼: OK sintoniza já
+      if (P.zapIdx >= 0 && !aberto) {
+        if (k === KEY.OK) { if (!e.repeat) P.sintonizar(P.zapIdx); return true; }
+        if (esq || di) return true;
+      }
+      if (aberto) {
+        contar();
+        if (Foco.atual === tempo) {
+          if (esq || di) { P.pular(di ? 1 : -1, 0, 1200); return true; }
+          if ((cimaT || baixo) && P.seekAlvo != null) P.confirmarPulo();
+        }
+        if (cimaT && Foco.atual && Foco.atual.closest(".botoes") && P.aoVivo && !focaveis(meio).length) return true;
         return false;
       }
-      if (sobe || desce) { P.irPara(P.filaIdx + (sobe ? 1 : -1)); return true; }
-      if (k === KEY.RW) { P.pular(-1); return true; }
-      if (k === KEY.FF) { P.pular(1); return true; }
-      if (naBarra()) {
-        ui.mostrar(8000);
-        if (k === KEY.UP) { soltar(); return true; }
-        return k === KEY.DOWN; // ◀ ▶ e OK: navegação normal
+      if (k === KEY.OK) { if (!e.repeat) mostrar(); return true; }
+      if (cimaT || baixo) {
+        if (P.aoVivo) { if (Usuario.liga("setas_canal", true) && P.canais.length > 1) P.zap(baixo ? 1 : -1); else mostrar(); }
+        else if (baixo && P.fila.length > 1) painelEpisodios(); else mostrar();
+        return true;
       }
-      if (k === KEY.OK) { if (!e.repeat) pausar(); return true; }
-      if (k === KEY.LEFT) { P.pular(-1); return true; }
-      if (k === KEY.RIGHT) { P.pular(1); return true; }
-      if (k === KEY.DOWN) { ui.mostrar(8000); ui.botoes(); Foco.definir(focaveis(bts)[0]); return true; }
-      if (k === KEY.UP) { ui.mostrar(5000); return true; }
+      if (esq || di) { if (P.aoVivo) mostrarFaixa(8000); else { P.pular(di ? 1 : -1); mostrar(tempo); } return true; }
       return false;
     },
     voltar() {
-      if (fontesBox) { tirarFontes(); return true; }
-      if (erroBox) return false;
-      if (P.seekAlvo != null) { clearTimeout(P.seekT); P.seekAlvo = null; ui.atualizar(); return true; }
-      if (!P.aoVivo && ui.visivel() && !P.video.paused && P.tocouUmaVez) { ui.esconder(); return true; }
+      if (lado) { fecharPainel(true); return true; }
+      if (cartao) return false;
+      if (P.zapIdx >= 0) { P.desistirZap(); return true; }
+      if (aberto) { if (P.seekAlvo != null) { P.desistirPulo(); return true; } esconder(); return true; }
+      if (faixaManual) { esconderFaixa(); return true; }
       return false;
     },
     sair() {
       P.ui = null;
-      clearTimeout(P.esconderT);
+      clearTimeout(escT); clearTimeout(faixaT); clearInterval(cartaoT);
+      P.desistirZap();
       if (raiz && raiz.parentNode) raiz.parentNode.removeChild(raiz);
+      raiz = null;
+      P.video.style.objectFit = "";
       $("#ui").classList.remove("hidden");
       // ao vivo aberto pela lista de canais: o vídeo volta para a prévia, sem recarregar
-      if (P.aoVivo && P.ativo && anterior && anterior.atualizarPainel && Telas.pilha.indexOf(anterior) >= 0) { P.modo = "previa"; P.video.classList.remove("full"); P.esconderVideo(); }
+      if (P.aoVivo && P.ativo && P.tentIdx < P.tentativas.length && anterior && anterior.atualizarPainel && Telas.pilha.indexOf(anterior) >= 0) { P.modo = "previa"; P.video.classList.remove("full"); P.esconderVideo(); }
       else P.parar();
     },
   };
@@ -2909,6 +3454,7 @@ function aoTeclar(e) {
   if (input && (k === KEY.LEFT || k === KEY.RIGHT || (k === KEY.BACKSPACE))) return; // editando o texto
   if (KEY.BACK.indexOf(k) >= 0 || (k === KEY.BACKSPACE && !input)) {
     e.preventDefault();
+    if (input && Foco.atual !== document.activeElement) { document.activeElement.blur(); return; } // fecha o teclado da TV
     if (Dialogo.aberto) { Dialogo.aberto(); return; }
     Telas.voltar();
     return;
@@ -2923,7 +3469,7 @@ function aoTeclar(e) {
   if (tela && tela.tecla && tela.tecla(e)) { e.preventDefault(); return; }
   if (k === KEY.OK) {
     e.preventDefault();
-    if (input) { document.activeElement.blur(); Foco.mover("down"); return; }
+    if (input) { const era = Foco.atual === document.activeElement; document.activeElement.blur(); if (era) Foco.mover("down"); return; }
     // segurar OK (canal): Minha lista
     if (!e.repeat) { okDesde = Date.now(); okLongoFeito = false; return; }
     if (!okLongoFeito && Date.now() - okDesde > 800 && Foco.atual && Foco.atual._longo) { okLongoFeito = true; Foco.atual._longo(); }
@@ -2943,6 +3489,29 @@ function aoSoltar(e) {
   if (okDesde && Foco.atual && Foco.atual._ok) { okDesde = 0; Foco.atual._ok(); }
 }
 
+/** Controle com ponteiro (Magic Remote da LG, mouse): passar por cima põe o foco, clicar é o OK, a rodinha rola. */
+function ligarPonteiro() {
+  let x = null, y = null;
+  const alvo = (e) => { const el = e.target && e.target.closest && e.target.closest(".foc"); return el && Foco.raiz().contains(el) ? el : null; };
+  document.addEventListener("mousemove", (e) => {
+    const mexeu = x !== null && (e.clientX !== x || e.clientY !== y); // a lista rolou embaixo do ponteiro parado: não conta
+    x = e.clientX; y = e.clientY;
+    if (!mexeu) return;
+    const t = Telas.topo();
+    if (t && t.ponteiro && !Dialogo.aberto) t.ponteiro();
+    const el = alvo(e);
+    if (el && el !== Foco.atual) Foco.definir(el);
+  });
+  document.addEventListener("click", (e) => {
+    const el = alvo(e), t = Telas.topo();
+    if (!el) { if (t && t.ponteiro && !Dialogo.aberto) t.ponteiro(); return; }
+    if (el !== Foco.atual) Foco.definir(el);
+    if (el._ok) el._ok();
+  });
+  let roda = 0;
+  document.addEventListener("wheel", (e) => { if (Date.now() - roda < 120) return; roda = Date.now(); const t = Telas.topo(); if (!(t && t.player && !focaveis($("#overlay")).length)) Foco.mover(e.deltaY > 0 ? "down" : "up"); });
+}
+
 // ======================= início do app =======================
 
 async function iniciar() {
@@ -2950,9 +3519,11 @@ async function iniciar() {
   Player.iniciar();
   document.addEventListener("keydown", aoTeclar, true);
   document.addEventListener("keyup", aoSoltar, true);
+  ligarPonteiro();
   // foi para o segundo plano: pausa o vídeo; voltou: segue de onde estava (se não estava pausado antes)
   let tocava = false;
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) setTimeout(() => Nuvem.agora(), 0); else if (Nav.el) Nuvem.sincronizar();
     if (!Player.ativo) return;
     if (document.hidden) { tocava = !Player.video.paused; Player.salvar(true); try { Player.video.pause(); } catch (e) { /* ignore */ } }
     else if (tocava) { const p = Player.video.play(); if (p && p.catch) p.catch(() => {}); }
@@ -3003,6 +3574,11 @@ async function abrirApp() {
     store("viu_conta", 1);
     abrirEntrar(() => setTimeout(() => { if (Nav.noMenu()) Nav.entrar(); }, 0));
   }
+  Nuvem.sincronizar(true);
+  setInterval(() => { if (!Player.ativo && !document.hidden) Nuvem.sincronizar(); }, 5 * 60 * 1000);
+  // Ajustes: "Abrir no último canal"
+  const ult = Usuario.liga("abre_canal", false) && !Dialogo.aberto && Usuario.canaisRecentes()[0];
+  if (ult) { const l = Cat.canaisDe(ult.c); Player.abrirCanal(l, Math.max(0, l.indexOf(ult)), ult.c); }
   setTimeout(() => Atualizador.verificar(), 3000);
   // confere o catálogo de novo a cada 3 h, só se não tiver vídeo tocando
   setInterval(() => { if (!Player.ativo) recarregarCatalogo(false); }, 3 * 3600 * 1000);
@@ -3046,19 +3622,14 @@ const Atualizador = {
   },
   oferecer(versao, url) {
     if (Player.ativo) { toast("Nova versão " + versao + " disponível"); return; }
-    if (!Plataforma.samsung && window.webOS && window.webOS.service && window.webOS.service.request) {
-      toast("Instalando a versão " + versao + "…", 6000);
-      const falhou = () => toast("Não deu para instalar sozinho. Instale a versão " + versao + " pelo computador.", 6000);
-      try {
-        window.webOS.service.request("luna://org.webosbrew.hbchannel.service", {
-          method: "install", parameters: { ipkUrl: url }, onSuccess: () => toast("Atualizado! Abra o aplicativo de novo."), onFailure: falhou,
-        });
-      } catch (e) { falhou(); }
+    if (!Plataforma.samsung && (window.WebOSServiceBridge || window.PalmServiceBridge)) {
+      const manual = () => toast("Nova versão " + versao + " disponível (a sua é a " + VERSAO_APP + "). Instale pelo computador.", 6000);
+      Plataforma.luna("luna://org.webosbrew.hbchannel.service/install", { ipkUrl: url }, () => toast("Atualizado! Abra o aplicativo de novo."), manual);
       return;
     }
     toast("Nova versão " + versao + " disponível (a sua é a " + VERSAO_APP + "). Instale pelo computador.", 6000);
   },
 };
 
-window.BadWolf = { abrirItem, itemDoCard, Cat, Player, Telas, Foco, Nav, Usuario, Conta, Eventos, Atualizador, versao: VERSAO_APP };
+window.BadWolf = { abrirItem, itemDoCard, Cat, Player, Telas, Foco, Nav, Usuario, Conta, Nuvem, Plataforma, Eventos, Atualizador, versao: VERSAO_APP };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
