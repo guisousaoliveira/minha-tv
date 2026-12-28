@@ -1,0 +1,104 @@
+/*
+ * Abre o app no navegador como se fosse a TV, anda com as setas e guarda uma foto de cada tela.
+ *   node teste/telas.cjs [pasta dos prints]              dados de mentira (teste/falso.cjs)
+ *   REAL=1 node teste/telas.cjs [pasta]                  catálogo e TMDB de verdade (as chaves vêm do build)
+ * Sai com erro se o app der algum erro de JavaScript.
+ */
+let chromium;
+try { chromium = require("playwright").chromium; } catch (e) { chromium = require("playwright-core").chromium; }
+const path = require("path"), fs = require("fs"), http = require("http");
+const saida = path.resolve(process.argv[2] || "prints");
+const DIST = path.join(__dirname, "..", process.env.SAMSUNG ? "dist-samsung" : "dist");
+const REAL = !!process.env.REAL;
+const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "image/png", woff2: "font/woff2", json: "application/json" };
+(async () => {
+  fs.mkdirSync(saida, { recursive: true });
+  const srv = http.createServer((q, r) => {
+    const f = path.join(DIST, path.normalize(q.url.split("?")[0] === "/" ? "/index.html" : q.url.split("?")[0]));
+    if (!fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { "content-type": TIPO[f.split(".").pop()] || "application/octet-stream" });
+    r.end(fs.readFileSync(f));
+  }).listen(0);
+  const nav = await chromium.launch(process.env.CANAL ? { channel: process.env.CANAL } : {});
+  const erros = [];
+  const T = { C: "ArrowUp", B: "ArrowDown", E: "ArrowLeft", D: "ArrowRight", OK: "Enter", V: "Escape" };
+  /** Cada roteiro roda na sua página, todos ao mesmo tempo. */
+  const roteiro = async (letra, f) => {
+    if (process.env.SO && process.env.SO.indexOf(letra) < 0) return;
+    const page = await (await nav.newContext({ viewport: { width: 1920, height: 1080 } })).newPage();
+    page.on("pageerror", (e) => erros.push(letra + ": " + e.message + "\n" + (e.stack || "").split("\n").slice(1, 4).join("\n")));
+    if (!REAL) await require("./falso.cjs").preparar(page, { semTmdb: !!process.env.SEM_TMDB });
+    let n = 0;
+    const ir = async (s) => { for (const k of s.split(" ")) { await page.keyboard.press(T[k] || k); await page.waitForTimeout(140); } };
+    const foto = async (nome, ms, real) => {
+      await page.waitForTimeout((REAL && real) || ms || 800);
+      await page.screenshot({ path: path.join(saida, letra + String(++n).padStart(2, "0") + "-" + nome + ".jpg"), type: "jpeg", quality: 82 });
+      console.log(letra + " " + nome + " | foco: " + await page.evaluate(() => { const f = window.BadWolf.Foco.atual; return f ? f.className + " “" + (f.getAttribute("aria-label") || f.textContent).slice(0, 40) + "”" : "-"; }));
+    };
+    const aba = async (id) => { await page.evaluate((i) => { const b = window.BadWolf; while (b.Telas.pilha.length > 1) b.Telas.voltar(); b.Foco.definir(b.Nav.item(i)); }, id); await page.waitForTimeout(700); };
+    // Samsung: o mínimo do sistema dela para o app achar que está na TV
+    if (process.env.SAMSUNG) await page.addInitScript(() => { window.teclasPedidas = []; window.tizen = { tvinputdevice: { registerKey: (k) => window.teclasPedidas.push(k) }, application: { getCurrentApplication: () => ({ exit: () => { window.saiu = true; } }) } }; });
+    await page.addInitScript((o) => { if (o.t) localStorage.setItem("bw.token", JSON.stringify(o.t)); if (o.v) localStorage.setItem("bw.viu_conta", "1"); }, { t: REAL ? "" : "teste", v: letra !== "a" });
+    await page.goto("http://localhost:" + srv.address().port + "/");
+    await page.waitForFunction(() => window.BadWolf && window.BadWolf.Nav.el, null, { timeout: 150000 });
+    try { await f({ page, ir, foto, aba }); } catch (e) { erros.push(letra + ": " + e.message); }
+  };
+  await Promise.all([
+    roteiro("a", async ({ page, ir, foto, aba }) => {
+      await foto("boas-vindas", 1500);
+      await ir("OK"); await foto("inicio", 1800, 6000);
+      await ir("B"); await foto("inicio-top10");
+      await ir("D D B B"); await foto("inicio-fileira", 900, 3000);
+      await aba("filmes"); await foto("filmes", 1200, 5000);
+      await page.evaluate(() => window.BadWolf.Nav.entrar()); await ir("B D D OK"); await foto("filmes-genero", 1200, 4000);
+      await ir("B B B B D"); await foto("filmes-grade", 900, 3000);
+      await aba("series"); await ir("B B B B"); await foto("series-fileira", 900, 4000);
+    }),
+    roteiro("b", async ({ page, ir, foto }) => {
+      const abrir = (t) => page.evaluate((tipo) => { const C = window.BadWolf.Cat, m = tipo === "s" ? C.seriePorId : C.filmePorId; window.BadWolf.abrirItem(window.BadWolf.itemDoCard(((tipo === "s" ? Object.values(m).filter((x) => x.nt === 3 && C.serieTmdb[x.id]) : Object.values(m).filter((x) => x.a >= 2024 && C.filmeTmdb[x.id]))[0]) || Object.values(m)[0])); }, t);
+      await page.waitForTimeout(REAL ? 5000 : 800);
+      await abrir("f"); await foto("filme", 1200, 5000);
+      await ir("B"); await foto("filme-elenco"); await ir("B"); await foto("filme-parecidos"); await ir("V");
+      await abrir("s"); await foto("serie", 1200, 5000);
+      await ir("B"); await foto("serie-temporadas"); await ir("B D"); await foto("serie-episodios", 800, 2500);
+      await ir("OK"); await foto("player", 1200, 12000);
+      await ir("B"); await foto("player-botoes", 500);
+      await ir("D D OK"); await foto("player-versao", 900, 6000);
+      await ir("D OK"); await foto("player-fontes", 500);
+      await ir("V"); await ir("D D D"); await foto("player-pulo", 300);
+      await page.evaluate(() => { const b = window.BadWolf; for (let i = 0; i < 5 && b.Telas.topo().tecla; i++) b.Telas.voltar(); });
+      await foto("serie-voltou", 900, 2500);
+      await ir("V");
+      await page.evaluate(() => window.BadWolf.abrirItem({ id: 1400, tipo: "tv", titulo: "Título de fora", generos: [18], nota: 7, data: "2020-01-01", ano: "2020", sinopse: "Sinopse do título que não está no catálogo.", poster: null, fundo: null }));
+      await foto("fora-do-catalogo", 1200, 4000);
+    }),
+    roteiro("c", async ({ ir, foto, aba }) => {
+      await aba("aovivo"); await foto("aovivo", 900, 3000);
+      await ir("B D B"); await foto("canal");
+      await ir("OK"); await foto("previa", 1500, 12000);
+      await ir("OK"); await foto("cheia", 1000, 3000);
+      await ir("B"); await foto("zap", 300); await foto("zapou", 2000, 9000);
+      await ir("D"); await foto("fontes", 500); await ir("V V"); await foto("volta", 900);
+      await ir("V"); await foto("sem-previa", 500);
+      await ir("V B B"); await foto("grupo", 900); await ir("V"); await foto("menu", 500);
+    }),
+    roteiro("d", async ({ page, ir, foto, aba }) => {
+      await aba("eventos"); await foto("eventos", 7000, 12000);
+      await ir("B"); await foto("jogo", 500); await ir("OK"); await foto("canais", 700);
+      await page.evaluate(() => { const b = window.BadWolf; b.Foco.definir(document.querySelectorAll(".cabv .pil")[1]); });
+      await foto("proximos", 7000, 12000); await ir("B B OK"); await foto("proximos-jogo", 600);
+    }),
+    roteiro("e", async ({ page, ir, foto, aba }) => {
+      await aba("busca"); await foto("busca", 900, 3000);
+      await ir("B OK"); if (REAL) for (const c of "vatar") await page.keyboard.press(c); else await ir("D D D OK");
+      await foto("resultado", 1500, 4000); await ir("D D D D D D B"); await foto("resultado-foco", 700);
+      await page.evaluate(() => { const U = window.BadWolf.Usuario, C = window.BadWolf.Cat; Object.keys(C.filmePorId).slice(0, 9).forEach((i) => U.trocarFav("f:" + i)); Object.keys(C.seriePorId).slice(0, 5).forEach((i) => U.trocarFav("s:" + i)); C.canais.slice(0, 5).forEach((c) => U.trocarFav("c:" + c.id)); U.salvarProgresso("f:" + Object.keys(C.filmePorId)[2], { pos: 1800, dur: 6000, em: Date.now() }); });
+      await aba("lista"); await foto("lista"); await ir("B B B B"); await foto("lista-grade");
+      await aba("ajustes"); await foto("ajustes"); await ir("B D B"); await foto("ajustes-linha");
+      await page.evaluate(() => window.BadWolf.Nav.esquecer()); await aba("inicio"); await page.waitForTimeout(1500); await ir("B B B"); await foto("continuar", 1200, 3000);
+    }),
+  ]);
+  console.log(erros.length ? "ERROS:\n" + erros.join("\n") : "sem erros de JavaScript");
+  await nav.close(); srv.close();
+  process.exit(erros.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

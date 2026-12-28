@@ -1,5 +1,7 @@
 """
-Monta o app da LG (webOS): webos/dist/ e o pacote BadWolfTV-LG.ipk.
+Monta os apps de TV feitos em web, do mesmo código (webos/src):
+  LG (webOS)       webos/dist/          -> BadWolfTV-LG.ipk
+  Samsung (Tizen)  webos/dist-samsung/  -> BadWolfTV-Samsung.wgt
 
   cd webos && npm ci --no-audit --no-fund && python3 build.py
 
@@ -7,9 +9,12 @@ Variáveis (opcionais):
   APP_VERSION     versão (ex.: 1.0.140); padrão 1.0.0
   BADWOLF_TOKEN   chave de acesso ao catálogo, já embutida no app (sem ela o app pede a chave na 1ª vez)
   BADWOLF_SERVER  servidor do catálogo; padrão https://badwolf.pages.dev
+  TMDB_KEY        chave do TMDB (destaques, logos, elenco, fotos dos episódios); sem ela o app usa só o catálogo
 
 O .ipk é o formato que a LG instala: um arquivo "ar" com debian-binary, control.tar.gz e data.tar.gz
 (o app fica em usr/palm/applications/<id>/). Igual ao que o ares-package gera.
+O .wgt da Samsung é um zip com o config.xml na raiz. Sai sem assinatura: a Samsung só aceita app assinado com um
+certificado ligado à TV da pessoa, então quem assina é o instalador do computador (ver samsung/).
 """
 
 import gzip
@@ -26,9 +31,10 @@ import zipfile
 AQUI = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(AQUI, "src")
 DIST = os.path.join(AQUI, "dist")
+DIST_SAMSUNG = os.path.join(AQUI, "dist-samsung")
 
 
-def montar_dist(versao, token, servidor):
+def montar_dist(versao, token, servidor, tmdb):
     if os.path.isdir(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
@@ -39,19 +45,42 @@ def montar_dist(versao, token, servidor):
     shutil.copy(os.path.join(AQUI, "node_modules", "hls.js", "dist", "hls.light.min.js"), DIST)
     for f in ("index.html", "app.css"):
         shutil.copy(os.path.join(SRC, f), DIST)
-    for f in os.listdir(os.path.join(AQUI, "img")):
-        shutil.copy(os.path.join(AQUI, "img", f), DIST)
-    cfg = {"versao": versao, "servidor": servidor}
+    for pasta in ("img", "fonts"):
+        for f in os.listdir(os.path.join(AQUI, pasta)):
+            shutil.copy(os.path.join(AQUI, pasta, f), DIST)
+    cfg = {"versao": versao, "servidor": servidor, "plataforma": "lg"}
+    if tmdb:
+        cfg["tmdb"] = tmdb
     if token:
         cfg["token"] = token
-    with open(os.path.join(DIST, "config.js"), "w", encoding="utf-8") as f:
-        f.write("window.BW_CONFIG = " + json.dumps(cfg, ensure_ascii=False) + ";\n")
+    gravar_config(DIST, cfg)
     with open(os.path.join(AQUI, "appinfo.json"), encoding="utf-8") as f:
         info = json.load(f)
     info["version"] = versao
     with open(os.path.join(DIST, "appinfo.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, ensure_ascii=False, indent=2)
-    return info
+    return info, cfg
+
+
+def gravar_config(pasta, cfg):
+    with open(os.path.join(pasta, "config.js"), "w", encoding="utf-8") as f:
+        f.write("window.BW_CONFIG = " + json.dumps(cfg, ensure_ascii=False) + ";\n")
+
+
+def montar_wgt(versao, cfg, saida):
+    """Samsung: os mesmos arquivos da LG, com config.xml no lugar do appinfo.json."""
+    if os.path.isdir(DIST_SAMSUNG):
+        shutil.rmtree(DIST_SAMSUNG)
+    shutil.copytree(DIST, DIST_SAMSUNG)
+    for f in ("appinfo.json", "largeIcon.png"):
+        os.remove(os.path.join(DIST_SAMSUNG, f))
+    gravar_config(DIST_SAMSUNG, dict(cfg, plataforma="samsung"))
+    with open(os.path.join(AQUI, "samsung", "config.xml"), encoding="utf-8") as f:
+        xml = f.read()
+    with open(os.path.join(DIST_SAMSUNG, "config.xml"), "w", encoding="utf-8") as f:
+        f.write(xml.replace("{VERSAO}", versao))
+    shutil.copy(os.path.join(AQUI, "samsung", "icon.png"), DIST_SAMSUNG)
+    return zipar(DIST_SAMSUNG, saida)
 
 
 def _tar_gz(arquivos):
@@ -126,13 +155,13 @@ def montar_ipk(info, saida):
     return len(ipk)
 
 
-def montar_simulador_zip(saida):
+def zipar(pasta, saida):
     with zipfile.ZipFile(saida, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for raiz, dirs, files in os.walk(DIST):
+        for raiz, dirs, files in os.walk(pasta):
             dirs.sort()
             for f in sorted(files):
                 caminho = os.path.join(raiz, f)
-                zf.write(caminho, os.path.relpath(caminho, DIST).replace(os.sep, "/"))
+                zf.write(caminho, os.path.relpath(caminho, pasta).replace(os.sep, "/"))
     return os.path.getsize(saida)
 
 
@@ -140,12 +169,14 @@ def main():
     versao = os.environ.get("APP_VERSION", "1.0.0").strip() or "1.0.0"
     token = os.environ.get("BADWOLF_TOKEN", "").strip()
     servidor = os.environ.get("BADWOLF_SERVER", "https://badwolf.pages.dev").strip()
-    info = montar_dist(versao, token, servidor)
-    saida = os.path.join(AQUI, "BadWolfTV-LG.ipk")
-    n = montar_ipk(info, saida)
-    sim = os.path.join(AQUI, "BadWolfTV-simulador.zip")
-    ns = montar_simulador_zip(sim)
-    print("BadWolfTV-LG.ipk %s (%d KiB) + BadWolfTV-simulador.zip (%d KiB)%s" % (versao, n // 1024, ns // 1024, "" if token else " · sem chave embutida: o app pede na 1ª vez"))
+    tmdb = os.environ.get("TMDB_KEY", "").strip()
+    info, cfg = montar_dist(versao, token, servidor, tmdb)
+    n = montar_ipk(info, os.path.join(AQUI, "BadWolfTV-LG.ipk"))
+    ns = zipar(DIST, os.path.join(AQUI, "BadWolfTV-simulador.zip"))
+    nw = montar_wgt(versao, cfg, os.path.join(AQUI, "BadWolfTV-Samsung.wgt"))
+    print("%s: BadWolfTV-LG.ipk (%d KiB), BadWolfTV-Samsung.wgt (%d KiB), BadWolfTV-simulador.zip (%d KiB)%s%s" % (
+        versao, n // 1024, nw // 1024, ns // 1024,
+        "" if token else " · sem chave embutida: o app pede na 1ª vez", "" if tmdb else " · sem chave do TMDB: só o catálogo"))
 
 
 if __name__ == "__main__":
