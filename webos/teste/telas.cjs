@@ -71,6 +71,7 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
       const abrir = (t) => page.evaluate((tipo) => { const C = window.BadWolf.Cat, m = tipo === "s" ? C.seriePorId : C.filmePorId; window.BadWolf.abrirItem(window.BadWolf.itemDoCard(((tipo === "s" ? Object.values(m).filter((x) => x.nt === 3 && C.serieTmdb[x.id]) : Object.values(m).filter((x) => x.a >= 2024 && C.filmeTmdb[x.id]))[0]) || Object.values(m)[0])); }, t);
       await page.waitForTimeout(REAL ? 5000 : 800);
       await abrir("f"); await foto("filme", 1200, 5000);
+      if (REAL) console.log("b nomes fora do alfabeto latino: " + await page.evaluate(() => JSON.stringify(Array.from(document.querySelectorAll(".pes")).map((e) => e.textContent).filter((x) => /[^\u0000-\u024f]/.test(x)))));
       await ir("B"); await foto("filme-elenco"); await ir("B"); await foto("filme-parecidos"); await ir("V");
       await abrir("s"); await foto("serie", 1200, 5000);
       await ir("B"); await foto("serie-temporadas"); await ir("B D"); await foto("serie-episodios", 800, 2500);
@@ -79,7 +80,8 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
       await page.waitForTimeout(900); await ir("B D D D"); await foto("player-barra", 250);
       await ir("B"); await foto("player-pilulas", 900); await ir("OK"); await foto("player-episodios", 500); await ir("V");
       const pilula = (t) => page.evaluate((x) => { const b = window.BadWolf, e = Array.from(document.querySelectorAll(".bp")).filter((n) => n.textContent === x)[0]; if (!e) throw new Error("sem a pílula " + x); b.Foco.definir(e); }, t);
-      for (const t of ["Fonte", "Tela", "Velocidade", "Dublado"]) { await ir("OK"); await pilula(t); await ir("OK"); await foto("player-" + t.toLowerCase(), 400); if (t === "Velocidade") await ir("B OK"); else if (t === "Dublado") await ir("B OK"); else await ir("V"); }
+      for (const t of ["Fonte", "Tela", "Velocidade", "Dublado"]) { if (REAL && t === "Dublado" && !(await page.evaluate(() => { window.BadWolf.Telas.topo().ponteiro(); return Array.from(document.querySelectorAll(".bp")).some((n) => n.textContent === "Dublado"); }))) continue; // título com uma versão só
+        await ir("OK"); await pilula(t); await ir("OK"); await foto("player-" + t.toLowerCase(), 400); if (t === "Velocidade") await ir("B OK"); else if (t === "Dublado") await ir("B OK"); else await ir("V"); }
       await foto("player-legendado", 1500, 9000); await ir("E"); await foto("player-pulo", 250); await ir("V V");
       if (!REAL) {
         const vel = await page.evaluate(() => document.querySelector("video").playbackRate);
@@ -155,6 +157,34 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
       await U(() => window.BadWolf.Nuvem.sincronizar(true)); r = await U(() => Object.keys(window.BadWolf.Usuario.progresso()).length); certo(!r, "e nada volta");
       await U(() => { window.BadWolf.Conta.sair(); }); await page.waitForTimeout(300);
       certo(await U(() => !localStorage.getItem("bw.nuvem_uid")), "sair da conta esquece as anotações");
+    }),
+    // controle com ponteiro, trailer, teclado da TV, segurar OK e abrir direto no último canal
+    REAL ? null : roteiro("g", async ({ page, ir, foto, aba }) => {
+      const certo = (x, t) => { if (!x) throw new Error("ponteiro: " + t); console.log("g ok: " + t); };
+      const F = (f, a) => page.evaluate(f, a);
+      const centro = (sel, i) => F(([q, n]) => { const r = document.querySelectorAll(q)[n || 0].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [sel, i]);
+      const por = async (sel, i) => { const [x, y] = await centro(sel, i); await page.mouse.move(x - 4, y); await page.mouse.move(x, y, { steps: 3 }); await page.waitForTimeout(150); return [x, y]; };
+      const topo = () => F(() => window.BadWolf.Telas.pilha.length);
+      await por("[data-aba='filmes']"); certo(await F(() => window.BadWolf.Foco.atual.getAttribute("data-aba") === "filmes"), "passar por cima põe o foco");
+      const p = await por("[data-aba='filmes']"); await page.mouse.click(p[0], p[1]); await page.waitForTimeout(900);
+      await page.mouse.move(900, 900); await page.mouse.wheel(0, 200); await page.waitForTimeout(300); await page.mouse.wheel(0, 200); await page.waitForTimeout(400); await foto("roda");
+      const favs = () => F(() => window.BadWolf.Usuario.favs().length), n0 = await favs();
+      await aba("inicio"); await ir("B B"); await F(() => window.BadWolf.Foco.definir(Array.from(document.querySelectorAll(".capa.foc"))[0]));
+      await page.keyboard.down("Enter"); await page.waitForTimeout(150); for (let i = 0; i < 8; i++) { await page.keyboard.down("Enter"); await page.waitForTimeout(100); } await page.keyboard.up("Enter"); await page.waitForTimeout(300);
+      const n1 = await favs(); await foto("segurar-ok", 100); certo(n1 !== n0 && (await topo()) === 1, "segurar OK guarda na lista sem abrir (" + n0 + " → " + n1 + ")");
+      await F(() => { const b = window.BadWolf; b.abrirItem(b.itemDoCard(b.Cat.card("f", 1), "f")); }); await page.waitForTimeout(1500);
+      await F(() => window.BadWolf.Foco.definir(Array.from(document.querySelectorAll(".btn")).filter((x) => /Trailer/.test(x.textContent))[0])); await ir("OK"); await foto("trailer-qr", 500);
+      certo(await F(() => !!document.querySelector("#overlay .trl")), "trailer sem YouTube mostra o QR Code"); await ir("V"); certo((await topo()) === 2, "voltar fecha só o QR Code");
+      await aba("busca"); await F(() => { const e = document.querySelector(".tecla.larga"); window.BadWolf.Foco.definir(e); }); await ir("OK"); await page.keyboard.type("rota"); await foto("teclado-tv", 900);
+      await ir("V"); await foto("teclado-fechou", 700); certo((await topo()) === 1 && await F(() => !document.querySelector(".campo input") && /rota/i.test(document.querySelector(".campo").textContent)), "teclado da TV escreve e fecha sem sair da busca");
+      await F(() => { const b = window.BadWolf; b.Player.abrirCanal(b.Cat.canaisDe("todos") && b.Cat.canaisDe("todos").length ? b.Cat.canaisDe("todos") : b.Cat.canais, 0, null); }); await page.waitForTimeout(6500);
+      await page.mouse.move(700, 500); await page.mouse.move(760, 540, { steps: 4 }); await foto("ponteiro-player", 300);
+      certo(await F(() => !!document.querySelector("#overlay .bp")), "mexer o ponteiro mostra os botões");
+      const b = await por("#overlay .bp", 0); await page.mouse.click(b[0], b[1]); await foto("ponteiro-canais", 500); certo(await F(() => !!document.querySelector("#overlay .lado")), "clicar abre a lista de canais");
+      const l = await por("#overlay .op", 2); await page.mouse.click(l[0], l[1]); await page.waitForTimeout(900); certo(await F(() => window.BadWolf.Player.idx === 2), "clicar num canal troca");
+      await F(() => localStorage.setItem("bw.abre_canal", "1")); await page.reload(); await page.waitForTimeout(3000); await foto("abriu-no-canal", 200);
+      certo(await F(() => window.BadWolf.Player.ativo && !!window.BadWolf.Player.canalAtual), "abrir no último canal");
+      await ir("V"); await ir("V"); await page.waitForTimeout(500); certo(await F(() => !window.BadWolf.Player.ativo && !!window.BadWolf.Foco.atual), "voltar sai do canal e o foco volta");
     }),
   ]);
   console.log(erros.length ? "ERROS:\n" + erros.join("\n") : "sem erros de JavaScript");

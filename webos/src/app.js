@@ -36,7 +36,7 @@ function h(tag, attrs, kids) {
     for (const k of Object.keys(attrs)) {
       const v = attrs[k];
       if (v == null || v === false) continue;
-      if (k === "text") el.textContent = v;
+      if (k === "text") el.textContent = String(v).replace(/ {2}/g, "\u00a0 "); // dois espaços juntos aparecem, como no Android
       else if (k === "html") el.innerHTML = v;
       else if (k === "style" && typeof v === "object") Object.keys(v).forEach((s) => { el.style[s] = v[s]; });
       else if (k.indexOf("on") === 0) el[k] = v;
@@ -46,7 +46,7 @@ function h(tag, attrs, kids) {
   }
   if (kids != null) (Array.isArray(kids) ? kids : [kids]).forEach((c) => {
     if (c == null || c === false) return;
-    el.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+    el.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c).replace(/ {2}/g, "\u00a0 ")) : c);
   });
   return el;
 }
@@ -1173,7 +1173,17 @@ function pilula(texto, sel, ok, ico, cls) {
   return el;
 }
 const barra = (fracao) => h("div.barra", null, h("i", { style: { width: Math.round(Math.max(0, Math.min(1, fracao)) * 100) + "%" } }));
-const logoCanal = (c, texto) => h("div.lg", { style: c && c.l ? { backgroundImage: "url(\"" + c.l + "\"), radial-gradient(circle, rgba(255,255,255,0.13), rgba(255,255,255,0.02))" } : null }, c && c.l ? null : (texto || (c && c.n) || ""));
+/** Logo do canal; se a imagem não abrir, fica o nome escrito no lugar (o endereço ruim é lembrado até fechar o app). */
+const logosRuins = {};
+function logoCanal(c, texto) {
+  const nome = texto || (c && c.n) || "", url = c && c.l;
+  if (!url || logosRuins[url]) return h("div.lg", null, nome);
+  const el = h("div.lg", { style: { backgroundImage: "url(\"" + url + "\"), radial-gradient(circle, rgba(255,255,255,0.13), rgba(255,255,255,0.02))" } });
+  const im = new Image();
+  im.onerror = () => { logosRuins[url] = 1; el.style.backgroundImage = ""; el.textContent = nome; };
+  im.src = url;
+  return el;
+}
 function aviso(ico, titulo, texto, botoes) {
   return h("div.aviso", null, [icone(ico, 34), h("b", { text: titulo }), texto || null, botoes ? h("div.btns.linha", null, botoes) : null]);
 }

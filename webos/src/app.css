@@ -278,6 +278,7 @@ html, body {
 .cabv .pil.sel { background: var(--raised); color: var(--text); font-weight: 600; border-color: var(--border-strong); }
 .cabv .pil.focus { background: var(--action); color: var(--on-action); box-shadow: none; }
 .cabv .h1 { margin-right: 26px; }
+.cabv .h1 + .selo { margin-left: -10px; }
 .jogos { position: absolute; left: 0; top: 155px; width: 840px; height: 565px; }
 .jogos > .miolo { padding: 4px 26px 48px 48px; }
 .secj { font-size: 17px; font-weight: 600; padding: 14px 0 10px; }
@@ -299,8 +300,8 @@ html, body {
 .esc img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .esc.semlogo { border-radius: 50%; background-color: var(--raised); }
 .esc.g { width: 72px; height: 72px; line-height: 72px; margin: 0 auto 10px; font-size: 22px; }
-.painel { position: absolute; left: 840px; top: 155px; width: 440px; height: 565px; }
-.painel > .miolo { padding: 4px 48px 48px 0; }
+.painel { position: absolute; left: 828px; top: 155px; width: 452px; height: 565px; }
+.painel > .miolo { padding: 4px 48px 48px 12px; } /* folga para o anel do foco não ser cortado */
 .placar { border-radius: 16px; background: var(--surface); border: 1px solid var(--border); padding: 22px 18px; text-align: center; }
 .placar .lj { display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--text2); }
 .placar .lj i { width: 24px; height: 24px; margin-right: 9px; background: center/contain no-repeat; }
@@ -409,21 +410,22 @@ html, body {
 .dialog .btns { justify-content: center; margin-top: 24px; }
 .dialog .btns .btn:last-child { margin-right: 0; }
 .dialog .entrar .btns { justify-content: flex-start; margin-top: 0; }
+.dialog .entrar .btn { height: 60px; padding: 0 32px; font-size: 21.3px; letter-spacing: 0.67px; }
 .entrar { display: flex; align-items: center; width: 1172px; padding: 48px; background: var(--surface); border: 1px solid var(--border); border-radius: 24px; }
 .entrar .esq { flex: none; width: 352px; margin-right: 58px; }
 .entrar .cod { width: 352px; height: 352px; padding: 26px; border-radius: 20px; background: #fff; }
-.entrar .st { display: table; margin: 22px auto 0; padding: 12px 20px; border-radius: 999px; background: var(--raised); border: 1px solid var(--border); font-size: 17px; line-height: 22px; color: var(--text2); }
+.entrar .st { display: table; margin: 22px auto 0; padding: 12px 20px; border-radius: 999px; background: var(--raised); border: 1px solid var(--border); font-size: 17px; line-height: 22px; letter-spacing: 0.67px; color: var(--text2); }
 .entrar .st:before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 11px; border-radius: 50%; background: var(--brand); }
 .entrar .st.err:before { background: var(--danger); }
 .entrar .st.ok:before { background: var(--success); }
 .entrar .topo { display: flex; align-items: center; font-size: 22px; font-weight: 800; letter-spacing: 2px; }
 .entrar .topo img { width: 40px; height: 40px; margin-right: 14px; }
 .entrar .topo span { margin-left: 32px; font-size: 14px; font-weight: 700; letter-spacing: 1.4px; color: var(--text2); }
-.entrar h2 { margin: 20px 0 18px; font-size: 34px; font-weight: 800; letter-spacing: -0.4px; }
-.entrar .passo { display: flex; align-items: center; margin-bottom: 14px; font-size: 20px; line-height: 28px; }
+.entrar h2 { margin: 20px 0 18px; font-size: 34.7px; line-height: 42px; font-weight: 800; letter-spacing: 0.67px; }
+.entrar .passo { display: flex; align-items: center; margin-bottom: 11px; font-size: 20px; line-height: 28px; }
 .entrar .passo b { width: 31px; height: 31px; line-height: 29px; margin-right: 17px; border-radius: 50%; border: 1px solid var(--border-strong); text-align: center; font-size: 15px; font-weight: 700; }
-.entrar .cx { margin: 22px 0 26px; padding: 20px 24px; border-radius: 16px; background: var(--raised); border: 1px solid var(--border); font-size: 17px; color: var(--text2); }
-.entrar .cx b { display: block; margin-top: 10px; font-size: 48px; line-height: 54px; font-weight: 800; letter-spacing: 5px; color: var(--text); }
+.entrar .cx { margin: 22px 0 26px; padding: 20px 24px; border-radius: 16px; background: var(--raised); border: 1px solid var(--border); font-size: 17px; letter-spacing: 0.67px; color: var(--text2); }
+.entrar .cx b { display: block; margin-top: 10px; font-size: 48px; line-height: 54px; font-weight: 800; letter-spacing: 6.7px; color: var(--text); }
 
 /* ---------- player (mesmas medidas do PlayerControls do Android) ---------- */
 .pl { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; letter-spacing: 0; line-height: 1.21; }
@@ -462,10 +464,10 @@ html, body {
 .bp.focus { background: var(--action); border-color: var(--action); color: var(--on-action); transform: scale(1.08); }
 .bp.pri { margin: 5px; background: var(--action); border-color: var(--action); color: var(--on-action); }
 .pl .faixa { display: flex; align-items: center; }
-.pl .faixa .lg { width: 150px; height: 90px; margin-right: 22px; padding: 10px 14px; border-radius: 16px; background-color: var(--glass); }
+.pl .faixa .lg { width: 132px; height: 80px; margin-right: 20px; padding: 10px 14px; border-radius: 16px; background-color: var(--glass); }
 .pl .faixa .tx { flex: 1; overflow: hidden; }
-.pl .faixa .ag { margin-top: 6px; font-size: 16px; }
-.pl .faixa .dp { margin-top: 4px; font-size: 14px; color: var(--text2); }
+.pl .faixa .ag { margin-top: 6px; font-size: 15px; }
+.pl .faixa .dp { margin-top: 4px; font-size: 14px; color: var(--muted); }
 .pl .centro { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 16px; color: var(--text2); text-shadow: 0 0 6px rgba(0, 0, 0, 0.8); }
 .pl .centro p { margin-top: 14px; }
 .pl .centro .spinner { width: 60px; height: 60px; }

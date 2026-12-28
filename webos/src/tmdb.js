@@ -146,7 +146,7 @@ export const Tmdb = {
         id, tipo, sinopse, ingles, fundo, logo: escolherLogo(im.logos), nota: o.vote_average || 0,
         data, ano: data ? data.slice(0, 4) : null, duracao: o.runtime || 0, temporadas: o.number_of_seasons || 0,
         generos: (o.genres || []).map((g) => g.name), classificacao: classificacaoBr(o),
-        elenco: cast.slice(0, 20).map((p) => ({ nome: p.name, papel: (tv ? (p.roles && p.roles[0] && p.roles[0].character) : p.character) || "", foto: p.profile_path })),
+        elenco: cast.slice(0, 20).map((p) => ({ nome: String(p.name || "").replace(/[\u0000-\u001f\u00a0\u115f\u1160\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\u3164\ufeff]+/g, " ").trim() || p.original_name || "", papel: (tv ? (p.roles && p.roles[0] && p.roles[0].character) : p.character) || "", foto: p.profile_path })),
         trailer: trailer ? trailer.key : null,
         recomendacoes: itens(o.recommendations && o.recommendations.results, tipo).filter((x) => x.poster),
         emissora: o.networks && o.networks[0] ? o.networks[0].name : null,
