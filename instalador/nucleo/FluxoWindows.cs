@@ -110,8 +110,11 @@ namespace BadWolf.Instalador
         Process[] Abertos() => Process.GetProcessesByName(Nome).Where(p =>
         {
             try { return p.MainModule.FileName.StartsWith(pasta, StringComparison.OrdinalIgnoreCase); }
-            catch (Exception) { return true; }
+            catch (Exception) { return !Saiu(p); }
         }).ToArray();
+
+        /// <summary>Um processo terminando ainda aparece na lista por um instante.</summary>
+        static bool Saiu(Process p) { try { return p.HasExited; } catch (Exception) { return false; } }
 
         /// <summary>O app aberto prende os arquivos. No atualizador ele já está fechando sozinho: só espera um pouco.</summary>
         async Task<bool> FecharApp(bool direto)
@@ -134,7 +137,12 @@ namespace BadWolf.Instalador
                 });
                 if (r.Acao != Acao.Botao) return false;
             }
-            foreach (var p in Abertos()) try { p.Kill(); p.WaitForExit(5000); } catch (Exception) { }
+            // são dois processos (o lançador e o app) e o Windows demora um pouco para soltar os dois
+            for (var i = 0; i < 50 && Abertos().Length > 0; i++)
+            {
+                foreach (var p in Abertos()) try { p.Kill(); } catch (Exception e) { Registro.Escrever($"fechar {p.Id}: {e.Message}"); }
+                await Task.Delay(200);
+            }
             if (Abertos().Length > 0) throw new Aviso("Não deu para fechar o Bad Wolf TV. Feche o app e tente de novo.");
             return true;
         }
