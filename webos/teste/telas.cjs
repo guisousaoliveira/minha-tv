@@ -19,7 +19,8 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
     r.writeHead(200, { "content-type": TIPO[f.split(".").pop()] || "application/octet-stream" });
     r.end(fs.readFileSync(f));
   }).listen(0);
-  const nav = await chromium.launch(process.env.CANAL ? { channel: process.env.CANAL } : {});
+  // como na TV: o app instalado fala com qualquer servidor e o vídeo toca sem clique
+  const nav = await chromium.launch(Object.assign({ args: ["--disable-web-security", "--autoplay-policy=no-user-gesture-required"] }, process.env.CANAL ? { channel: process.env.CANAL } : {}));
   const erros = [];
   const T = { C: "ArrowUp", B: "ArrowDown", E: "ArrowLeft", D: "ArrowRight", OK: "Enter", V: "Escape" };
   /** Cada roteiro roda na sua página, todos ao mesmo tempo. */
@@ -40,8 +41,13 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
     if (process.env.SAMSUNG) await page.addInitScript(() => { window.teclasPedidas = []; window.tizen = { tvinputdevice: { registerKey: (k) => window.teclasPedidas.push(k) }, application: { getCurrentApplication: () => ({ exit: () => { window.saiu = true; } }) } }; });
     await page.addInitScript((o) => { if (o.t) localStorage.setItem("bw.token", JSON.stringify(o.t)); if (o.v) localStorage.setItem("bw.viu_conta", "1"); }, { t: REAL ? "" : "teste", v: letra !== "a" });
     await page.goto("http://localhost:" + srv.address().port + "/");
-    await page.waitForFunction(() => window.BadWolf && window.BadWolf.Nav.el, null, { timeout: 150000 });
-    try { await f({ page, ir, foto, aba }); } catch (e) { erros.push(letra + ": " + e.message); }
+    try {
+      await page.waitForFunction(() => window.BadWolf && window.BadWolf.Nav.el, null, { timeout: 70000 }).catch(async () => {
+        const tela = await page.evaluate(() => document.body.innerText.trim().slice(0, 200));
+        await foto("nao-abriu", 100);
+        throw new Error("o app não abriu; na tela: " + tela);
+      });
+      await f({ page, ir, foto, aba }); } catch (e) { erros.push(letra + ": " + e.message); }
   };
   await Promise.all([
     roteiro("a", async ({ page, ir, foto, aba }) => {
