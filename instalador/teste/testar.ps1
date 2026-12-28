@@ -31,7 +31,8 @@ function Tv($script, [string[]]$opcoes) {
 if ($Quais -contains 'Samsung') {
   $exe = Join-Path $saida 'Samsung\BadWolfTV-Samsung-Instalador.exe'; $app = Resolve-Path "$aqui\..\..\webos\BadWolfTV-Samsung.wgt" -ErrorAction SilentlyContinue
   $com = @("/pasta=$tmp\samsung"); if ($app) { $com += "/app=$app" }
-  $r = Rodar $exe 'samsung-demo' @('/demo', "/filme=$Fotos\filme-samsung")
+  Copy-Item $exe "$tmp\Demo-Instalador-Samsung.exe"                # o nome "Demo" já basta
+  $r = Rodar "$tmp\Demo-Instalador-Samsung.exe" 'samsung-demo' @('/x', "/filme=$Fotos\filme-samsung")
   Conferir 'demonstração vai até o fim' ($r.codigo -eq 0 -and $r.texto -match 'Tudo pronto')
   $tv = Tv 'tv_samsung_falsa.py' @('--ip', $meuIp, '--pc', $meuIp)
   $r = Rodar $exe 'samsung-pronta' $com                       # sem dizer o IP: tem que achar sozinho na rede
@@ -48,7 +49,8 @@ if ($Quais -contains 'Samsung') {
 if ($Quais -contains 'LG') {
   $exe = Join-Path $saida 'LG\BadWolfTV-LG-Instalador.exe'; $app = Resolve-Path "$aqui\..\..\webos\BadWolfTV-LG.ipk" -ErrorAction SilentlyContinue
   $com = @("/pasta=$tmp\lg"); if ($app) { $com += "/app=$app" }
-  $r = Rodar $exe 'lg-demo' @('/demo', '/responder=A1b2C3')
+  Copy-Item $exe "$tmp\Demo-Instalador-LG.exe"                # o nome "Demo" já basta
+  $r = Rodar "$tmp\Demo-Instalador-LG.exe" 'lg-demo' @('/x', '/responder=A1b2C3')
   Conferir 'demonstração vai até o fim' ($r.codigo -eq 0 -and $r.texto -match 'Tudo pronto')
   $tv = Tv 'tv_lg_falsa.py' @('--ip', $meuIp)
   $r = Rodar $exe 'lg-pronta' ($com + '/responder=A1b2C3')
@@ -64,7 +66,8 @@ if ($Quais -contains 'LG') {
 if ($Quais -contains 'Windows') {
   $exe = Join-Path $saida 'Windows\BadWolfTV-Windows.exe'; $destino = "$env:LOCALAPPDATA\Bad Wolf TV"; $com = @("/pasta=$tmp\win", '/naoabrir')
   $chave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B7D3E0A2-5C41-4E8F-9A6B-2F1D7C0E4B93}_is1'
-  $r = Rodar $exe 'windows-demo' @('/demo', "/filme=$Fotos\filme-windows")
+  Copy-Item $exe "$tmp\Demo-Instalador-PC.exe"                # o nome "Demo" já basta
+  $r = Rodar "$tmp\Demo-Instalador-PC.exe" 'windows-demo' @('/x', "/filme=$Fotos\filme-windows")
   Conferir 'demonstração não instala nada' ($r.codigo -eq 0 -and -not (Test-Path $destino))
   $r = Rodar $exe 'windows-novo' $com
   Conferir 'instalou os arquivos' ($r.codigo -eq 0 -and (Test-Path "$destino\Bad Wolf TV.exe"))
