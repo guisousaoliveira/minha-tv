@@ -1,0 +1,50 @@
+name: Testar instaladores
+
+# Confere os instaladores (PC, Samsung e LG) num Windows de verdade, contra TVs de mentira,
+# e guarda as fotos das telas. Não publica nada: quem publica é o "Gerar APK".
+on:
+  push:
+    branches: ['claude/instalador**']
+  pull_request:
+    paths: ['instalador/**', 'desktop/instalador/**', '.github/workflows/instaladores.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        qual: [Samsung, LG, Windows]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar Samsung e LG
+        if: matrix.qual != 'Windows'
+        shell: pwsh
+        run: |
+          instalador\montar.ps1 -Versao 9.9.9
+          pip install -q "paramiko<4"
+      # o app de teste é um programa qualquer do Windows com o nome do nosso, mais um arquivo grande para a barra andar
+      - name: Montar o do Windows com um app de teste
+        if: matrix.qual == 'Windows'
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\app"; New-Item -ItemType Directory $app | Out-Null
+          Copy-Item C:\Windows\System32\PING.EXE "$app\Bad Wolf TV.exe"
+          $b = New-Object byte[] 60MB; (New-Object Random 1).NextBytes($b); [IO.File]::WriteAllBytes("$app\grande.bin", $b)
+          desktop\instalador\inno.ps1 -Versao 9.9.9 -App $app
+          instalador\montar.ps1 -Versao 9.9.9 -Setup desktop\build\instalador\instalador-interno.exe
+      - name: Testar
+        shell: pwsh
+        run: instalador\teste\testar.ps1 -Quais ${{ matrix.qual }} -Fotos fotos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instalador-${{ matrix.qual }}
+          path: |
+            fotos
+            instalador/saida/*/*.exe

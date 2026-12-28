@@ -1,0 +1,50 @@
+<!--
+  Instalador do Bad Wolf TV com telas próprias. Um código só, três programas:
+    dotnet build -c Release -p:Alvo=Windows -p:Setup=caminho\setup-interno.exe   -> BadWolfTV-Windows.exe
+    dotnet build -c Release -p:Alvo=Samsung                                      -> BadWolfTV-Samsung-Instalador.exe
+    dotnet build -c Release -p:Alvo=LG                                           -> BadWolfTV-LG-Instalador.exe
+  Usa o .NET Framework que já vem no Windows 10 e 11, então é um .exe só e não precisa instalar nada antes.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Alvo Condition="'$(Alvo)' == ''">Samsung</Alvo>
+    <Version Condition="'$(Version)' == ''">1.0.0</Version>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net462</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>BadWolf.Instalador</RootNamespace>
+    <DefineConstants>$(DefineConstants);$(Alvo.ToUpper())</DefineConstants>
+    <AssemblyName Condition="'$(Alvo)' == 'Windows'">BadWolfTV-Windows</AssemblyName>
+    <AssemblyName Condition="'$(Alvo)' != 'Windows'">BadWolfTV-$(Alvo)-Instalador</AssemblyName>
+    <Product>Bad Wolf TV</Product>
+    <Company>Bad Wolf TV</Company>
+    <AssemblyTitle>Instalador do Bad Wolf TV</AssemblyTitle>
+    <ApplicationIcon>..\desktop\src\main\resources\icone.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <OutputPath>saida\$(Alvo)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="nucleo\*.cs;visual\*.cs" />
+    <Compile Remove="nucleo\FluxoLg.cs" Condition="'$(Alvo)' != 'LG'" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" Condition="'$(Alvo)' == 'LG'" />
+    <Reference Include="PresentationCore;PresentationFramework;WindowsBase;System.Xaml;System.Security" />
+    <Reference Include="System.Windows.Forms" Condition="'$(Alvo)' == 'Windows'" />
+    <Reference Include="System.Net.Http;System.IO.Compression;System.IO.Compression.FileSystem;System.Runtime.Serialization" />
+    <EmbeddedResource Include="..\desktop\src\main\resources\logo_lobo_vazado.png" LogicalName="lobo.png" />
+    <EmbeddedResource Include="..\desktop\src\main\resources\icone.ico" LogicalName="icone.ico" />
+    <EmbeddedResource Include="$(Setup)" LogicalName="setup.exe" Condition="'$(Setup)' != ''" />
+  </ItemGroup>
+  <!-- As bibliotecas vão dentro do .exe (App.cs as entrega ao Windows quando ele pede). -->
+  <Target Name="BibliotecasDentroDoExe" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll'" LogicalName="dll.%(Filename)" />
+    </ItemGroup>
+  </Target>
+</Project>

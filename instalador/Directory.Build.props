@@ -1,0 +1,4 @@
+<Project>
+  <!-- cada versão (Windows, Samsung, LG) monta na sua pasta -->
+  <PropertyGroup Condition="'$(Alvo)' != ''"><BaseIntermediateOutputPath>obj\$(Alvo)\</BaseIntermediateOutputPath></PropertyGroup>
+</Project>
