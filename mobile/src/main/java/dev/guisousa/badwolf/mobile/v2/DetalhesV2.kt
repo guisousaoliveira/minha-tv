@@ -78,7 +78,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.LocalStore
 import dev.guisousa.badwolf.mobile.data.Repository
@@ -212,12 +211,9 @@ private const val SITE_W4LLE = "https://w4lle-tv.vercel.app"
 /**
  * Antes, um filme fora do catálogo começava a tocar direto (se o Fenix tivesse) ou mostrava "Título não disponível",
  * e a pessoa nem via a sinopse. Agora todo título abre os Detalhes: o filme procura no Fenix em segundo plano e, se
- * achar, o Assistir toca daqui mesmo. Se não achar (e nas séries, que sem o nosso catálogo não têm a lista de
- * episódios), o botão vira "Assistir no navegador", que abre o site W4LLE TV depois de avisar dos anúncios.
- * Só no celular: na TV não há navegador decente para isso.
- *
- * No Beta o que não achou toca aqui mesmo, por uma das [FontesWeb], e as séries ganham temporadas e episódios (a lista
- * vem do TMDB). O navegador fica no fim da lista de fontes, para quando nenhuma tocar.
+ * achar, o Assistir toca daqui mesmo. O que não achou também toca aqui, por uma das [FontesWeb], e as séries ganham
+ * temporadas e episódios (a lista vem do TMDB). O navegador (site W4LLE TV, com o aviso dos anúncios) fica no fim da
+ * lista de fontes, para quando nenhuma tocar.
  */
 @Composable
 fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
@@ -236,11 +232,9 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
             runCatching { Repository.fenixFilme(t.id, t.titulo, img(t.poster, "w342")) }.getOrDefault(emptyList())
         }
     }
-    var avisoNavegador by remember { mutableStateOf(false) }
     val abrir = rememberAbrirTitulo(nav)
     val estado = rememberLazyListState()
     val titulo = d?.titulo?.ifBlank { null } ?: t.titulo
-    val endereco = enderecoNoSite(t.id, t.serie)
 
     // Fontes da web: o título como o app o guarda, para ter "Continuar de" e entrar no "Continuar assistindo"
     val recents by LocalStore.recentsVersion.collectAsState()
@@ -249,12 +243,7 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
     val capa = img(d?.poster ?: t.poster, "w500")
     val filme = remember(t.id, titulo, capa) { if (t.serie) null else Repository.webEntry(FontesWeb.Titulo(t.id), titulo, capa) }
     val resume = remember(filme?.url, recents) { filme?.let { Repository.getResume(it.url) } ?: 0L }
-    val serie = if (BuildConfig.BETA && t.serie && lancado && carga != null) rememberSerieWeb(t.id, titulo, capa, d, hoje, recents, vistos) else null
-
-    if (avisoNavegador) AvisoNavegador(onFechar = { avisoNavegador = false }) {
-        avisoNavegador = false
-        abrirNoNavegador(context, endereco)
-    }
+    val serie = if (t.serie && lancado && carga != null) rememberSerieWeb(t.id, titulo, capa, d, hoje, recents, vistos) else null
 
     Box(Modifier.fillMaxSize().background(W4.Bg)) {
         LazyColumn(Modifier.fillMaxSize(), state = estado, contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -278,10 +267,10 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                         !lancado -> EmBreve()
                         achou == null -> AreaAssistir("Procurando fontes…", 0, 0, carregando = true) {}
                         achou.isNotEmpty() -> AreaAssistir("Assistir", 0, 0) { PlaybackQueue.start(context, achou.take(1), 0) }
-                        BuildConfig.BETA && filme != null -> AreaAssistir(
+                        filme != null -> AreaAssistir(
                             if (resume > 0) "Continuar de ${relogio(resume)}" else "Assistir", resume, Repository.getDuration(filme.url),
                         ) { assistirWeb(filme) }
-                        BuildConfig.BETA -> {
+                        else -> {
                             val alvo = serie?.alvo
                             if (alvo == null) AreaAssistir("Buscando episódios…", 0, 0, carregando = true) {}
                             else {
@@ -292,19 +281,11 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                                 ) { assistirWeb(alvo) }
                             }
                         }
-                        else -> {
-                            AreaAssistir("Assistir no navegador", 0, 0, icone = Lucide.ExternalLink) { avisoNavegador = true }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                if (t.serie) "Esta série ainda não está no Bad Wolf." else "Este filme ainda não está no Bad Wolf.",
-                                color = W4.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center,
-                            )
-                        }
                     }
                     if (lancado) (if (t.serie) serie?.alvo else filme)?.let { FontesDaWeb(FontesWeb.tituloDe(it.url), it) }
                     Acoes(
                         listOfNotNull(
-                            filme?.takeIf { BuildConfig.BETA && resume > 0 && achou?.isEmpty() == true }?.let { f ->
+                            filme?.takeIf { resume > 0 && achou?.isEmpty() == true }?.let { f ->
                                 Acao(Lucide.RotateCcw, "Do início") { Repository.clearResume(f.url); assistirWeb(f) }
                             },
                             d?.trailer?.let { tr -> Acao(Lucide.Film, "Trailer") { abrirYoutube(context, tr.chave) } },
@@ -495,12 +476,11 @@ private fun AvisoNavegador(onFechar: () -> Unit, onAbrir: () -> Unit) {
 
 /**
  * "Fontes da web": o mesmo título nos players de outros sites, abertos dentro do app ([WebPlayerActivity]).
- * Por enquanto só no app Beta. [entrada] é onde fica guardado o minuto: a mesma do botão Assistir, para um continuar de
- * onde o outro parou.
+ * [entrada] é onde fica guardado o minuto: a mesma do botão Assistir, para um continuar de onde o outro parou.
  */
 @Composable
 private fun FontesDaWeb(titulo: FontesWeb.Titulo?, entrada: Entry) {
-    if (!BuildConfig.BETA || titulo == null) return
+    if (titulo == null) return
     val context = LocalContext.current
     val abrir = rememberAbrirWeb()
     var aberto by remember { mutableStateOf(false) }

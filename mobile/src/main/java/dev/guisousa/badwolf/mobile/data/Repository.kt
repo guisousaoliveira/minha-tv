@@ -178,7 +178,6 @@ object Repository {
         override fun filmeDoTmdb(tmdb: Long) = tmdbFilme[tmdb]
         override fun serieDoTmdb(tmdb: Long) = tmdbSerie[tmdb]
         override fun foraDoCatalogo(titulo: FontesWeb.Titulo, nome: String?, capa: String?): String? {
-            if (!BuildConfig.BETA) return null
             // sem o nome não há o que mostrar no card (linha antiga do site, de antes de ele guardar o nome)
             val n = nome?.takeIf { it.isNotBlank() } ?: webDe(titulo.chave)?.let { it.seriesName ?: it.name } ?: return null
             return webEntry(titulo, n, TmdbCore.img(capa, "w500")).url
