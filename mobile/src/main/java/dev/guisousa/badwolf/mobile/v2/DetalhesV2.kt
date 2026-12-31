@@ -78,14 +78,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.guisousa.badwolf.mobile.BuildConfig
 import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.LocalStore
 import dev.guisousa.badwolf.mobile.data.Repository
 import dev.guisousa.badwolf.mobile.data.Show
 import dev.guisousa.badwolf.mobile.player.PlaybackQueue
+import dev.guisousa.badwolf.mobile.player.WebPlayerActivity
 import dev.guisousa.badwolf.mobile.ui.Nav
 import dev.guisousa.badwolf.mobile.ui.load
 import dev.guisousa.badwolf.mobile.ui.seriesQueue
+import dev.guisousa.minhatv.core.FontesWeb
 import dev.guisousa.minhatv.core.TmdbCore
 import dev.guisousa.minhatv.core.TmdbCore.Companion.img
 import kotlinx.coroutines.Dispatchers
@@ -165,6 +168,7 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                         posicao = resume,
                         duracao = duracao,
                     ) { PlaybackQueue.start(context, listOf(e), 0) }
+                    FontesDaWeb(tmdbId)
                     // Dublado/Legendado fica só dentro do player, como nos streamings (e a tela ganha espaço)
                     Acoes(
                         listOfNotNull(
@@ -271,6 +275,7 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                             )
                         }
                     }
+                    if (lancado && !t.serie) FontesDaWeb(t.id)
                     Acoes(
                         listOfNotNull(
                             d?.trailer?.let { tr -> Acao(Lucide.Film, "Trailer") { abrirYoutube(context, tr.chave) } },
@@ -347,6 +352,46 @@ private fun AvisoNavegador(onFechar: () -> Unit, onAbrir: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onAbrir) { Text("Abrir site", color = W4.Text, fontWeight = FontWeight.SemiBold) } },
         dismissButton = { TextButton(onClick = onFechar) { Text("Cancelar", color = W4.TextMuted) } },
+    )
+}
+
+/**
+ * "Fontes da web": o mesmo título nos players de outros sites, abertos dentro do app ([WebPlayerActivity]).
+ * Por enquanto só no app Beta, para comparar com o navegador antes de ir para todo mundo.
+ */
+@Composable
+private fun FontesDaWeb(tmdb: Long?, temporada: Int? = null, episodio: Int? = null) {
+    if (!BuildConfig.BETA || tmdb == null) return
+    val context = LocalContext.current
+    var aberto by remember { mutableStateOf(false) }
+    Spacer(Modifier.height(10.dp))
+    BotaoVidro("Fontes da web", Lucide.MonitorPlay, Modifier.widthIn(max = 340.dp).fillMaxWidth()) { aberto = true }
+    if (aberto) AlertDialog(
+        onDismissRequest = { aberto = false },
+        containerColor = W4.Surface,
+        title = { Text("Fontes da web", color = W4.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(
+                    "São players de outros sites e podem mostrar anúncios. O app não deixa abrir outras janelas. " +
+                        "Se uma não tocar, tente a próxima.",
+                    color = W4.TextSecondary, fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                FontesWeb.todas.forEach { f ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(W4.RadiusMd)
+                            .clickable { aberto = false; WebPlayerActivity.abrir(context, f, tmdb, temporada, episodio) }
+                            .padding(horizontal = 8.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(f.nome, Modifier.weight(1f), color = W4.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(f.audio.nome, color = W4.TextMuted, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { aberto = false }) { Text("Cancelar", color = W4.TextMuted) } },
     )
 }
 
@@ -431,6 +476,7 @@ fun DetalhesSerieV2(show: Show, nav: Nav) {
                                 (if (Repository.progress(alvo.url) != null) "Continuar" else "Assistir") + sufixo,
                                 pos, Repository.getDuration(alvo.url),
                             ) { tocar(alvo) }
+                            if (alvo.season != null && alvo.episode != null) FontesDaWeb(tmdbId, alvo.season, alvo.episode)
                         }
                     }
                     if (result != null && alvo == null) {

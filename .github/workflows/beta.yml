@@ -3,6 +3,7 @@ name: App Beta (celular)
 # Redesenho no visual do W4LLE (branch "redesign"). Gera o APK "Bad Wolf Beta", que instala ao lado do app oficial,
 # publica como pré-lançamento (a atualização automática do app oficial só olha a versão oficial mais recente e
 # ignora pré-lançamentos) e tira prints num celular virtual.
+# Rodado à mão (workflow_dispatch) é só teste: gera o APK como artefato, sem publicar nada, e confere as fontes da web.
 on:
   push:
     branches: [redesign]
@@ -38,6 +39,7 @@ jobs:
           path: Mobile-BadWolfBeta.apk
 
       - name: Publicar pré-lançamento
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: beta-celular-${{ github.run_number }}
@@ -49,8 +51,45 @@ jobs:
             Commit: ${{ github.sha }}
           files: Mobile-BadWolfBeta.apk
 
+  fontes-web:
+    needs: beta
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mobile-BadWolfBeta-apk
+
+      - name: Liberar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Android 14: o componente que abre páginas nos mais antigos é velho demais para os players
+      - name: Abrir cada fonte no celular virtual
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash scripts/preview-fontes-web.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: previa-fontes-web
+          path: previews/
+
   prints:
     needs: beta
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -39,6 +39,14 @@
             android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout|orientation|uiMode" />
 
+        <!-- Fontes da web: o player de outro site numa tela só dele -->
+        <activity
+            android:name=".player.WebPlayerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.BadWolf.Player"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout|orientation|uiMode" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
