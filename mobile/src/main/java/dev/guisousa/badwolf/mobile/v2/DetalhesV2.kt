@@ -511,34 +511,13 @@ private fun FontesDaWeb(titulo: FontesWeb.Titulo?, entrada: Entry) {
     }
     Spacer(Modifier.height(10.dp))
     BotaoVidro("Fontes da web", Lucide.MonitorPlay, Modifier.widthIn(max = 340.dp).fillMaxWidth()) { aberto = true }
-    if (aberto) AlertDialog(
-        onDismissRequest = { aberto = false },
-        containerColor = W4.Surface,
-        title = { Text("Fontes da web", color = W4.Text, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text("Se uma não tocar, tente a próxima.", color = W4.TextSecondary, fontSize = 14.sp)
-                Spacer(Modifier.height(8.dp))
-                FontesWeb.todas.forEach { f ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(W4.RadiusMd)
-                            .clickable { aberto = false; abrir(titulo, entrada, f) }
-                            .padding(horizontal = 8.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(f.nome, Modifier.weight(1f), color = W4.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(f.audio.nome, color = W4.TextMuted, fontSize = 13.sp)
-                    }
-                }
-                Text(
-                    "Nenhuma tocou? Abrir no navegador", color = W4.TextMuted, fontSize = 13.sp,
-                    modifier = Modifier.fillMaxWidth().clip(W4.RadiusMd).clickable { aberto = false; navegador = true }
-                        .padding(horizontal = 8.dp, vertical = 13.dp),
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { aberto = false }) { Text("Cancelar", color = W4.TextMuted) } },
-    )
+    if (aberto) FolhaDeFontes(
+        atual = WebPlayerActivity.ultimaFonte(),
+        testadas = WebPlayerActivity.testadas(titulo),
+        serie = titulo.serie,
+        onFechar = { aberto = false },
+        onNavegador = { aberto = false; navegador = true },
+    ) { f -> aberto = false; abrir(titulo, entrada, f) }
 }
 
 private const val BRAVE = "com.brave.browser"

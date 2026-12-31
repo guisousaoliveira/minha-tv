@@ -12,8 +12,8 @@ import kotlinx.serialization.json.intOrNull
  * código do TMDB. O app do celular abre essas páginas numa tela própria, para o filme não dividir o aparelho com as
  * outras abas do navegador nem perder a vez para a janela de um anúncio.
  *
- * São poucas, de propósito: só as que abrem sem pedir "confirme que é humano", que dentro de um app não passa. Por isso
- * o Superflix saiu daqui, mesmo continuando no site.
+ * São todas as do site. As que pedem "confirme que é humano" ou se recusaram a abrir no teste
+ * ([Fonte.instavel]) vão para o fim: podem funcionar, mas não são as primeiras a tentar.
  */
 object FontesWeb {
     enum class Audio(val nome: String) { DUBLADO("Dublado"), LEGENDADO("Legendado"), VARIOS("Vários idiomas") }
@@ -22,18 +22,23 @@ object FontesWeb {
         val id: String,
         val nome: String,
         val audio: Audio,
-        private val doFilme: (tmdb: Long) -> String,
-        private val doEpisodio: (tmdb: Long, temporada: Int, episodio: Int) -> String,
+        private val filme: String,
+        private val serie: String,
         /** Nome do parâmetro que manda começar de um ponto. Quem tem também avisa o minuto em que está (ver [tempoDe]). */
-        private val parametroInicio: String? = null,
+        private val parametroInicio: String?,
+        /** No teste pediu "confirme que é humano" ou se recusou a abrir dentro de outra página. */
+        val instavel: Boolean,
     ) {
         /** O player conversa: avisa em que minuto está e aceita começar de um ponto. Nos outros o app olha o vídeo. */
         val avisaTempo: Boolean get() = parametroInicio != null
 
         /** Endereço do player. Sem temporada e episódio é filme. [inicioSeg] só vale para quem [avisaTempo]. */
         fun endereco(tmdb: Long, temporada: Int? = null, episodio: Int? = null, inicioSeg: Long = 0): String {
-            val base = if (temporada != null && episodio != null) doEpisodio(tmdb, temporada, episodio) else doFilme(tmdb)
-            return if (parametroInicio != null && inicioSeg > 0) "$base&$parametroInicio=$inicioSeg" else base
+            val base = if (temporada != null && episodio != null) {
+                serie.replace("{id}", "$tmdb").replace("{t}", "$temporada").replace("{e}", "$episodio")
+            } else filme.replace("{id}", "$tmdb")
+            if (parametroInicio == null || inicioSeg <= 0) return base
+            return base + (if ('?' in base) "&" else "?") + "$parametroInicio=$inicioSeg"
         }
     }
 
@@ -43,41 +48,48 @@ object FontesWeb {
     /** Ciano do app, que os players aceitam como cor dos botões. */
     private const val COR = "00E5FF"
 
+    /**
+     * Os endereços vêm do site; a ordem é a do app: primeiro as que têm português, por último as que costumam travar.
+     */
     val todas: List<Fonte> = listOf(
-        Fonte(
-            "1embed", "1Embed", Audio.DUBLADO,
-            { "https://1embed.lol/movie/$it?audio=ptbr" },
-            { id, t, e -> "https://1embed.lol/tv/$id/$t/$e?audio=ptbr" },
-        ),
-        Fonte(
-            "embedmovies", "EmbedMovies", Audio.VARIOS,
-            { "https://myembed.shop/filme/$it" },
-            { id, t, e -> "https://myembed.shop/serie/$id/$t/$e" },
-        ),
-        Fonte(
-            "pomfy", "Pomfy", Audio.DUBLADO,
-            { "https://api.pomfy.stream/filme/$it#cor:$COR" },
-            { id, t, e -> "https://api.pomfy.stream/serie/$id/$t/$e#cor:$COR" },
-        ),
-        Fonte(
-            "videasy", "Videasy", Audio.LEGENDADO,
-            { "https://player.videasy.ws/embed/movie/$it?color=$COR&overlay=true" },
-            { id, t, e -> "https://player.videasy.ws/embed/tv/$id/$t/$e?color=$COR&overlay=true" },
-            "progress",
-        ),
-        Fonte(
-            "vidfast", "VidFast", Audio.LEGENDADO,
-            { "https://vidfast.pro/movie/$it?server=samba&hideServerControls=true&autoPlay=true&theme=$COR" },
-            { id, t, e -> "https://vidfast.pro/tv/$id/$t/$e?server=samba&autoPlay=true&theme=$COR" },
-            "startAt",
-        ),
-        Fonte(
-            "vidcore", "VidCore", Audio.LEGENDADO,
-            { "https://vidcore.net/movie/$it?theme=$COR" },
-            { id, t, e -> "https://vidcore.net/tv/$id/$t/$e?theme=$COR" },
-            "startAt",
-        ),
+        // audio=ptbr: começa dublado quando o título tem a faixa
+        fonte("1embed", "1Embed", Audio.VARIOS, "https://1embed.lol/movie/{id}?audio=ptbr", "https://1embed.lol/tv/{id}/{t}/{e}?audio=ptbr"),
+        fonte("embedmovies", "EmbedMovies", Audio.VARIOS, "https://myembed.shop/filme/{id}", "https://myembed.shop/serie/{id}/{t}/{e}"),
+        fonte("pomfy", "Pomfy", Audio.DUBLADO, "https://api.pomfy.stream/filme/{id}#cor:$COR", "https://api.pomfy.stream/serie/{id}/{t}/{e}#cor:$COR"),
+        fonte("filmu", "FilmU", Audio.VARIOS, "https://embed.filmu.in/movie/{id}", "https://embed.filmu.in/tv/{id}/{t}/{e}"),
+        fonte("vidnest", "Vidnest", Audio.VARIOS, "https://vidnest.fun/movie/{id}", "https://vidnest.fun/tv/{id}/{t}/{e}", "startAt"),
+        fonte("vidly", "Vidly", Audio.VARIOS, "https://vidly.pro/movie/{id}?color=$COR&autoplay=1", "https://vidly.pro/tv/{id}/{t}/{e}?color=$COR&autoplay=1", "t"),
+        fonte("vidy", "Vidy", Audio.VARIOS, "https://vidy.st/movie/{id}?color=$COR&autoplay=true", "https://vidy.st/tv/{id}/{t}/{e}?color=$COR&autoplay=true", "progress"),
+        fonte("vidrift", "Vidrift", Audio.VARIOS, "https://embed.vidrift.net/embed/movie/{id}", "https://embed.vidrift.net/embed/tv/{id}/{t}/{e}"),
+        fonte("vidlux", "VidLux", Audio.VARIOS, "https://vidlux.site/embed/movie/{id}?color=$COR&autoplay=true", "https://vidlux.site/embed/tv/{id}/{t}/{e}?color=$COR&autoplay=true"),
+        fonte("yapgrid", "YapGrid", Audio.VARIOS, "https://yapgrid.com/embed/movie/{id}?autoplay=1&lang=pt", "https://yapgrid.com/embed/tv/{id}/{t}/{e}?autoplay=1&lang=pt"),
+        fonte("vidbolt", "VidBolt", Audio.VARIOS, "https://vidbolt.xyz/movie/{id}?theme=$COR&autoPlay=true", "https://vidbolt.xyz/tv/{id}/{t}/{e}?theme=$COR&autoPlay=true", "startAt"),
+        fonte("bingr", "Bingr", Audio.VARIOS, "https://bingr.one/watch/movie/{id}", "https://bingr.one/watch/tv/{id}/{t}/{e}"),
+        fonte("vidfast", "VidFast", Audio.LEGENDADO, "https://vidfast.pro/movie/{id}?server=samba&hideServerControls=true&autoPlay=true&theme=$COR", "https://vidfast.pro/tv/{id}/{t}/{e}?server=samba&autoPlay=true&theme=$COR", "startAt"),
+        fonte("videasy", "Videasy", Audio.LEGENDADO, "https://player.videasy.ws/embed/movie/{id}?color=$COR&overlay=true", "https://player.videasy.ws/embed/tv/{id}/{t}/{e}?color=$COR&overlay=true", "progress"),
+        fonte("vidcore", "VidCore", Audio.LEGENDADO, "https://vidcore.net/movie/{id}?theme=$COR", "https://vidcore.net/tv/{id}/{t}/{e}?theme=$COR", "startAt"),
+        fonte("vidsrc", "VidSRC", Audio.LEGENDADO, "https://vsembed.ru/embed/movie?tmdb={id}", "https://vsembed.ru/embed/tv?tmdb={id}&season={t}&episode={e}"),
+        fonte("superflix", "Superflix", Audio.DUBLADO, "https://superflixapi.rest/filme/{id}#color:$COR#noLink#transparent", "https://superflixapi.rest/serie/{id}/{t}/{e}#color:$COR#noLink#transparent", instavel = true),
+        fonte("streambetter", "StreamBetter", Audio.VARIOS, "https://streambetter.homes/filme/{id}", "https://streambetter.homes/serie/{id}/{t}/{e}", "start", instavel = true),
+        fonte("redemuvi", "RedeMuvi", Audio.VARIOS, "https://embed.redemuvi.lat/movie/{id}?color=$COR&noLink=1", "https://embed.redemuvi.lat/series/{id}/{t}/{e}?color=$COR&noLink=1", instavel = true),
+        fonte("redeflix", "RedeFlix", Audio.VARIOS, "https://redeflixapi.autos/filme/{id}", "https://redeflixapi.autos/serie/{id}/{t}/{e}", instavel = true),
+        fonte("fsembed", "FsEmbed", Audio.VARIOS, "https://fshd.link/filme/{id}", "https://fshd.link/serie/{id}/{t}/{e}/", instavel = true),
+        fonte("megaembed", "MegaEmbed", Audio.VARIOS, "https://megaembedapi.site/embed/movie?tmdb={id}", "https://megaembedapi.site/embed/series?tmdb={id}&sea={t}&epi={e}", instavel = true),
     )
+
+    private fun fonte(id: String, nome: String, audio: Audio, filme: String, serie: String, inicio: String? = null, instavel: Boolean = false) =
+        Fonte(id, nome, audio, filme, serie, inicio, instavel)
+
+    /** Favoritas primeiro, na ordem em que foram marcadas. Dublado e Legendado trazem junto as de vários idiomas. */
+    fun lista(favoritas: List<String> = emptyList(), audio: Audio? = null): List<Fonte> {
+        val favs = favoritas.mapNotNull { id -> todas.firstOrNull { it.id == id } }
+        return (favs + (todas - favs.toSet())).filter { audio == null || it.audio == audio || it.audio == Audio.VARIOS }
+    }
+
+    /** A próxima a tentar: a primeira ainda não testada; se já foram todas, a seguinte. */
+    fun proxima(lista: List<Fonte>, atual: String?, testadas: Set<String>): Fonte =
+        lista.firstOrNull { it.id != atual && it.id !in testadas }
+            ?: lista[(lista.indexOfFirst { it.id == atual } + 1) % lista.size]
 
     fun porId(id: String?): Fonte = todas.firstOrNull { it.id == id } ?: todas.first()
 
@@ -146,8 +158,8 @@ object FontesWeb {
     }
 
     /**
-     * Lê o aviso do player, nos dois formatos que o site também entende:
-     * `{type:"PLAYER_EVENT", data:{currentTime, duration}}` e `{timestamp, duration}`. Outro recado qualquer dá null.
+     * Lê o aviso do player, nos formatos que o site também entende: `{type:"PLAYER_EVENT", data:{currentTime, duration}}`,
+     * `{timestamp, duration}` e o do StreamBetter. Outro recado qualquer dá null.
      */
     fun tempoDe(mensagem: String): Tempo? {
         if (mensagem.length > MENSAGEM_MAX) return null
@@ -155,6 +167,7 @@ object FontesWeb {
         fun JsonObject.valor(k: String) = this[k] as? JsonPrimitive
         val (o, campo) = when {
             raiz.valor("type")?.contentOrNull == "PLAYER_EVENT" -> (raiz["data"] as? JsonObject ?: return null) to "currentTime"
+            raiz.valor("type")?.contentOrNull == "streambetter:progress" -> raiz to "currentTime"
             "timestamp" in raiz -> raiz to "timestamp"
             else -> return null
         }

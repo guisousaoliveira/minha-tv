@@ -47,15 +47,16 @@ tap_text "Assistir T1"; sleep 2; foto 02-serie-d
 tap_text "Entendi, assistir"; sleep 25; foto 02-serie-e
 
 n=2
-for f in 1embed embedmovies pomfy videasy vidfast vidcore; do
+for f in 1embed embedmovies pomfy filmu vidnest vidly vidy vidrift vidlux yapgrid vidbolt bingr vidfast videasy vidcore vidsrc \
+  superflix streambetter redemuvi redeflix fsembed megaembed; do
   n=$((n+1))
   adb logcat -c
   adb shell am start -S -n $PKG/$TELA --es fonte $f --el tmdb 27205 --ei temporada -1 --ei episodio -1 > /dev/null
-  sleep 15; foto "$(printf %02d $n)-$f-a"
+  sleep 12
   read -r W H < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')
   # tela deitada: a largura passa a ser o lado maior
   for i in 1 2 3; do adb shell input tap $((H/2)) $((W/2)); sleep 2; done
-  sleep 25; foto "$(printf %02d $n)-$f-b"
+  sleep 18; foto "$(printf %02d $n)-$f"
   topo=$(adb shell dumpsys activity activities | grep -m1 -E 'ResumedActivity')
   if echo "$topo" | grep -q WebPlayerActivity; then r="continua no app"; else r="SAIU DO APP: $topo"; fi
   j=$(adb logcat -d -s FontesWeb | grep -c 'janela bloqueada'); s=$(adb logcat -d -s FontesWeb | grep -c 'saída bloqueada')
@@ -64,5 +65,7 @@ for f in 1embed embedmovies pomfy videasy vidfast vidcore; do
   echo "$f: $r | ${t:-nenhum minuto recebido} | página pronta: $p | janelas bloqueadas: $j | saídas bloqueadas: $s"
   adb logcat -d -s chromium | grep -iE 'refused|sandbox|ERR_' | cut -c1-160 | sort -u | head -4
 done | tee "$OUT/resultado.txt"
+# a troca de fonte dentro do player, com a tela deitada
+adb shell input tap 1100 500; sleep 1; adb shell input tap 500 95; sleep 3; foto 90-troca-no-player
 adb logcat -d -b crash | tail -20
 ! grep -q "SAIU DO APP" "$OUT/resultado.txt"

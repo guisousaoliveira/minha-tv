@@ -1,7 +1,6 @@
 package dev.guisousa.badwolf.mobile.player
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -31,15 +30,20 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import dev.guisousa.badwolf.mobile.R
 import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.LocalStore
 import dev.guisousa.badwolf.mobile.data.Repository
+import dev.guisousa.badwolf.mobile.v2.FolhaDeFontes
+import dev.guisousa.badwolf.mobile.v2.W4Theme
 import dev.guisousa.minhatv.core.FontesWeb
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicLong
@@ -68,6 +72,7 @@ class WebPlayerActivity : ComponentActivity() {
     private var ultimo: FontesWeb.Tempo? = null
     private var tocadoSeg = 0.0
     private var guardadoMs = 0L
+    private var escolhendo by mutableStateOf(false) // a folha de fontes está aberta
     private val esconder = Runnable { barra.visibility = View.GONE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,7 +88,7 @@ class WebPlayerActivity : ComponentActivity() {
         retomarMs = entrada?.let { Repository.getResume(it.url) } ?: 0L
         raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         carregando = ProgressBar(this)
-        botaoFonte = botao("") { trocarFonte() }
+        botaoFonte = botao("") { escolhendo = true }
         barra = LinearLayout(this).apply {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             addView(botao("‹  Voltar") { finish() })
@@ -91,6 +96,7 @@ class WebPlayerActivity : ComponentActivity() {
         }
         raiz.addView(carregando, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         raiz.addView(barra, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        raiz.addView(folha(), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         setContentView(raiz)
         esconderBarrasDoSistema()
         onBackPressedDispatcher.addCallback(this) { if (telaCheia != null) sairDaTelaCheia() else finish() }
@@ -135,27 +141,30 @@ class WebPlayerActivity : ComponentActivity() {
         mostrarBarra()
         ultimo = null
         tocadoSeg = 0.0
+        testadas[titulo.chave] = testadas(titulo) + fonte.id
         val ponto = retomarMs / 1000
         inicio.set(if (fonte.avisaTempo) 0 else ponto)
         val endereco = fonte.endereco(titulo.tmdb, titulo.temporada, titulo.episodio, ponto)
         web?.loadDataWithBaseURL(FontesWeb.SITE, FontesWeb.pagina(endereco), "text/html", "utf-8", null)
     }
 
-    private fun trocarFonte() {
-        val nomes = FontesWeb.todas.map { "${it.nome} · ${it.audio.nome}" }.toTypedArray()
-        AlertDialog.Builder(this, R.style.Theme_BadWolf_Dialog)
-            .setTitle("Fontes da web")
-            .setSingleChoiceItems(nomes, FontesWeb.todas.indexOf(fonte)) { d, i ->
-                d.dismiss()
-                // a outra fonte começa de onde esta parou
-                guardar()
-                fonte = FontesWeb.todas[i]
-                LocalStore.gravarTexto(FONTE_USADA, fonte.id)
-                abrirFonte()
+    private fun folha() = ComposeView(this).apply {
+        setContent {
+            W4Theme {
+                if (escolhendo) FolhaDeFontes(
+                    atual = fonte.id,
+                    testadas = testadas(titulo),
+                    serie = titulo.serie,
+                    onFechar = { escolhendo = false },
+                ) { nova ->
+                    escolhendo = false
+                    guardar() // a outra fonte começa de onde esta parou
+                    fonte = nova
+                    LocalStore.gravarTexto(FONTE_USADA, nova.id)
+                    abrirFonte()
+                }
             }
-            .setNegativeButton("Cancelar", null)
-            .setOnDismissListener { esconderBarrasDoSistema() }
-            .show()
+        }
     }
 
     /**
@@ -187,6 +196,8 @@ class WebPlayerActivity : ComponentActivity() {
         if (t.episodio != null && (t.episodio != titulo.episodio || (t.temporada ?: titulo.temporada) != titulo.temporada)) return
         val andou = t.posicao - (ultimo?.posicao ?: t.posicao)
         if (andou > 0 && andou < 20) tocadoSeg += andou
+        // tocou de verdade: não é uma das que "já foram testadas" sem sucesso
+        if (tocadoSeg > 60) testadas[titulo.chave] = testadas(titulo) - fonte.id
         ultimo = t
         // A cada 10 s basta. O pulo na barra do player também cai aqui.
         if (abs(t.posicao * 1000 - guardadoMs) >= 10_000) guardar()
@@ -352,6 +363,12 @@ class WebPlayerActivity : ComponentActivity() {
         private const val ENTRADA = "entrada"
         private const val FONTE_USADA = "fonte_web"
         private val json = Json { ignoreUnknownKeys = true }
+        private val testadas = HashMap<String, Set<String>>() // só até o app fechar: amanhã a mesma fonte pode abrir
+
+        /** As fontes já abertas neste título que não chegaram a tocar. */
+        fun testadas(titulo: FontesWeb.Titulo): Set<String> = testadas[titulo.chave].orEmpty()
+
+        fun ultimaFonte(): String? = LocalStore.lerTexto(FONTE_USADA)
 
         /**
          * [entrada] é o título como o app o guarda (do catálogo ou de [Repository.webEntry]): é nela que fica o minuto.
