@@ -84,6 +84,7 @@ import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.Repository
 import dev.guisousa.badwolf.mobile.player.PlaybackQueue
 import dev.guisousa.badwolf.mobile.ui.Nav
+import dev.guisousa.minhatv.core.FontesWeb
 import dev.guisousa.minhatv.core.TmdbCore
 import dev.guisousa.minhatv.core.TmdbCore.Companion.img
 import kotlinx.coroutines.Dispatchers
@@ -480,16 +481,21 @@ private fun episodioDe(e: Entry): String {
 @Composable
 internal fun ContinuarAssistindo(itens: List<Entry>, titulo: String = "Continue Assistindo") {
     val context = LocalContext.current
+    val assistirWeb = rememberAssistirWeb()
     TituloSecao(titulo)
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(itens, key = { _, e -> e.url }) { i, e ->
             Column(
                 Modifier.animateItem().width(240.dp).clip(W4.RadiusMd).background(W4.Surface)
                     .border(1.dp, Color.White.copy(alpha = 0.08f), W4.RadiusMd)
-                    .clickable { PlaybackQueue.start(context, itens, i) },
+                    .clickable {
+                        // o que não está no catálogo toca por outra tela, e fica fora da fila do player
+                        if (FontesWeb.ehWeb(e.url)) assistirWeb(e)
+                        else PlaybackQueue.start(context, itens.filterNot { FontesWeb.ehWeb(it.url) }, itens.take(i).count { !FontesWeb.ehWeb(it.url) })
+                    },
             ) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                    AsyncImage(Repository.imagemDeitada(e), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(rememberImagemDeitada(e), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to W4.Bg.copy(alpha = 0.15f), 1f to W4.Bg.copy(alpha = 0.7f))))
                     Box(
                         Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))
@@ -520,6 +526,18 @@ internal fun ContinuarAssistindo(itens: List<Entry>, titulo: String = "Continue 
             }
         }
     }
+}
+
+/** A imagem deitada do card. Fora do catálogo ela é buscada no TMDB; até chegar (ou sem internet), fica a capa. */
+@Composable
+private fun rememberImagemDeitada(e: Entry): String? {
+    val web = FontesWeb.tituloDe(e.url) ?: return Repository.imagemDeitada(e)
+    return produceState(e.logo, e.url) {
+        val fundo = withContext(Dispatchers.IO) {
+            runCatching { Repository.tmdb.detalhes(if (web.serie) "tv" else "movie", web.tmdb)?.fundo }.getOrNull()
+        }
+        value = TmdbCore.img(fundo, "w780") ?: e.logo
+    }.value
 }
 
 @Composable

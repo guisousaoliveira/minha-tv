@@ -168,7 +168,7 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                         posicao = resume,
                         duracao = duracao,
                     ) { PlaybackQueue.start(context, listOf(e), 0) }
-                    FontesDaWeb(tmdbId)
+                    FontesDaWeb(tmdbId?.let { FontesWeb.Titulo(it) }, e)
                     // Dublado/Legendado fica só dentro do player, como nos streamings (e a tela ganha espaço)
                     Acoes(
                         listOfNotNull(
@@ -215,6 +215,9 @@ private const val SITE_W4LLE = "https://w4lle-tv.vercel.app"
  * achar, o Assistir toca daqui mesmo. Se não achar (e nas séries, que sem o nosso catálogo não têm a lista de
  * episódios), o botão vira "Assistir no navegador", que abre o site W4LLE TV depois de avisar dos anúncios.
  * Só no celular: na TV não há navegador decente para isso.
+ *
+ * No Beta o que não achou toca aqui mesmo, por uma das [FontesWeb], e as séries ganham temporadas e episódios (a lista
+ * vem do TMDB). O navegador fica no fim da lista de fontes, para quando nenhuma tocar.
  */
 @Composable
 fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
@@ -237,7 +240,16 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
     val abrir = rememberAbrirTitulo(nav)
     val estado = rememberLazyListState()
     val titulo = d?.titulo?.ifBlank { null } ?: t.titulo
-    val endereco = if (t.serie) "$SITE_W4LLE/streaming/detalhes/tv/${t.id}" else "$SITE_W4LLE/streaming/assistir/movie/${t.id}"
+    val endereco = enderecoNoSite(t.id, t.serie)
+
+    // Fontes da web: o título como o app o guarda, para ter "Continuar de" e entrar no "Continuar assistindo"
+    val recents by LocalStore.recentsVersion.collectAsState()
+    val vistos by Repository.watched.collectAsState()
+    val assistirWeb = rememberAssistirWeb()
+    val capa = img(d?.poster ?: t.poster, "w500")
+    val filme = remember(t.id, titulo, capa) { if (t.serie) null else Repository.webEntry(FontesWeb.Titulo(t.id), titulo, capa) }
+    val resume = remember(filme?.url, recents) { filme?.let { Repository.getResume(it.url) } ?: 0L }
+    val serie = if (BuildConfig.BETA && t.serie && lancado && carga != null) rememberSerieWeb(t.id, titulo, capa, d, hoje, recents, vistos) else null
 
     if (avisoNavegador) AvisoNavegador(onFechar = { avisoNavegador = false }) {
         avisoNavegador = false
@@ -266,6 +278,20 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                         !lancado -> EmBreve()
                         achou == null -> AreaAssistir("Procurando fontes…", 0, 0, carregando = true) {}
                         achou.isNotEmpty() -> AreaAssistir("Assistir", 0, 0) { PlaybackQueue.start(context, achou.take(1), 0) }
+                        BuildConfig.BETA && filme != null -> AreaAssistir(
+                            if (resume > 0) "Continuar de ${relogio(resume)}" else "Assistir", resume, Repository.getDuration(filme.url),
+                        ) { assistirWeb(filme) }
+                        BuildConfig.BETA -> {
+                            val alvo = serie?.alvo
+                            if (alvo == null) AreaAssistir("Buscando episódios…", 0, 0, carregando = true) {}
+                            else {
+                                val pos = Repository.getResume(alvo.url)
+                                AreaAssistir(
+                                    (if (pos > 0) "Continuar" else "Assistir") + " T${alvo.season} E${alvo.episode}",
+                                    pos, Repository.getDuration(alvo.url),
+                                ) { assistirWeb(alvo) }
+                            }
+                        }
                         else -> {
                             AreaAssistir("Assistir no navegador", 0, 0, icone = Lucide.ExternalLink) { avisoNavegador = true }
                             Spacer(Modifier.height(10.dp))
@@ -275,9 +301,12 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                             )
                         }
                     }
-                    if (lancado && !t.serie) FontesDaWeb(t.id)
+                    if (lancado) (if (t.serie) serie?.alvo else filme)?.let { FontesDaWeb(FontesWeb.tituloDe(it.url), it) }
                     Acoes(
                         listOfNotNull(
+                            filme?.takeIf { BuildConfig.BETA && resume > 0 && achou?.isEmpty() == true }?.let { f ->
+                                Acao(Lucide.RotateCcw, "Do início") { Repository.clearResume(f.url); assistirWeb(f) }
+                            },
                             d?.trailer?.let { tr -> Acao(Lucide.Film, "Trailer") { abrirYoutube(context, tr.chave) } },
                             Acao(Lucide.Share2, "Compartilhar") { compartilhar(context, titulo, tipo, t.id) },
                         ),
@@ -285,12 +314,121 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                     Sinopse(escolherSinopse(d, t.sinopse.ifBlank { null }))
                 }
             }
+            if (serie != null) item("episodios") {
+                SecaoEpisodios(
+                    temporadas = serie.temporadas,
+                    atual = serie.atual,
+                    onTemporada = serie.onTemporada,
+                    episodios = serie.episodios.orEmpty(),
+                    tmdbId = t.id,
+                    capaReserva = capa,
+                    proximo = d?.proximo,
+                    alvo = serie.alvo,
+                    vistos = vistos,
+                    vazio = if (serie.episodios == null) "Carregando episódios…" else "Não achei os episódios desta temporada",
+                    onTocar = { assistirWeb(it) },
+                )
+            }
             secoesTmdb(d, abrir) { p -> nav.openPerson(p.id, p.nome, p.foto) }
             if (d != null) item("info") { PainelDetalhes(d) }
         }
         BarraTopo(estado, titulo) { nav.back() }
     }
 }
+
+private fun enderecoNoSite(tmdb: Long, serie: Boolean) =
+    if (serie) "$SITE_W4LLE/streaming/detalhes/tv/$tmdb" else "$SITE_W4LLE/streaming/assistir/movie/$tmdb"
+
+/** Uma série fora do catálogo: [episodios] da temporada aberta (null = carregando) e o [alvo] do botão principal. */
+private class SerieWeb(
+    val temporadas: List<Int>,
+    val atual: Int,
+    val onTemporada: (Int) -> Unit,
+    val episodios: List<Entry>?,
+    val alvo: Entry?,
+)
+
+@Composable
+private fun rememberSerieWeb(
+    tmdb: Long, titulo: String, capa: String?, d: TmdbCore.Detalhes?, hoje: String, recents: Any?, vistos: Set<String>,
+): SerieWeb {
+    val proximo = d?.proximo
+    val temporadas = remember(d) {
+        val n = (d?.temporadas ?: 1).coerceAtLeast(1)
+        // o TMDB já conta a temporada anunciada: sem nenhum episódio no ar, ela não aparece
+        (1..if (n > 1 && proximo?.first == n && proximo.second == 1) n - 1 else n).toList()
+    }
+    fun entrada(temporada: Int, episodio: Int) = Repository.webEntry(FontesWeb.Titulo(tmdb, temporada, episodio), titulo, capa)
+
+    /** Só o que já foi ao ar. Sem data, vale a posição em relação ao próximo episódio. */
+    suspend fun noAr(temporada: Int): List<Entry> = withContext(Dispatchers.IO) {
+        runCatching { Repository.tmdb.temporada(tmdb, temporada) }.getOrDefault(emptyList()).filter { e ->
+            val data = e.data?.takeIf { it.length >= 10 }
+            if (data != null) data.take(10) <= hoje
+            else proximo == null || temporada < proximo.first || (temporada == proximo.first && e.numero < proximo.second)
+        }.map { entrada(temporada, it.numero) }
+    }
+
+    val ultimo = remember(tmdb, recents) { Repository.ultimoWeb(tmdb) }
+    val doUltimo = load("web-ultimo", tmdb, ultimo?.season, titulo) { noAr(ultimo?.season ?: 1) }
+    // o que está pela metade; se o último já foi visto, o seguinte; se nunca abriu nenhum, o primeiro
+    val alvo = remember(ultimo, vistos, recents, doUltimo) {
+        when {
+            ultimo == null -> doUltimo?.let { it.firstOrNull() ?: entrada(1, 1) }
+            Repository.getResume(ultimo.url) > 0 || !Repository.isWatched(ultimo.url) -> ultimo
+            doUltimo == null -> null
+            else -> doUltimo.firstOrNull { (it.episode ?: 0) > (ultimo.episode ?: 0) }
+                ?: (ultimo.season ?: 0).plus(1).takeIf { it in temporadas }?.let { entrada(it, 1) }
+                ?: ultimo
+        }
+    }
+    var escolhida by rememberSaveable(tmdb) { mutableIntStateOf(-1) }
+    val atual = if (escolhida in temporadas) escolhida else alvo?.season?.takeIf { it in temporadas } ?: temporadas.first()
+    val episodios = load("web-temporada", tmdb, atual, titulo) { noAr(atual) }
+    return SerieWeb(temporadas, atual, { escolhida = it }, episodios, alvo)
+}
+
+/**
+ * Abre um título pelas fontes da web, dentro do app. Só na primeira vez avisa que o player é de outro site; os
+ * cuidados com abas e janelas ficaram no aviso do navegador, porque aqui elas não abrem.
+ */
+@Composable
+internal fun rememberAssistirWeb(): (Entry) -> Unit {
+    val abrir = rememberAbrirWeb()
+    return { e -> FontesWeb.tituloDe(e.url)?.let { abrir(it, e, null) } }
+}
+
+@Composable
+private fun rememberAbrirWeb(): (FontesWeb.Titulo, Entry, FontesWeb.Fonte?) -> Unit {
+    val context = LocalContext.current
+    var espera by remember { mutableStateOf<(() -> Unit)?>(null) }
+    espera?.let { continuar ->
+        AlertDialog(
+            onDismissRequest = { espera = null },
+            containerColor = W4.Surface,
+            title = { Text("Antes de começar", color = W4.Text, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Este título toca pelo player de outro site e pode mostrar anúncios. " +
+                        "Se não tocar, toque na tela e troque a fonte no alto.",
+                    color = W4.TextSecondary, fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { espera = null; LocalStore.gravarTexto(AVISO_WEB, "1"); continuar() }) {
+                    Text("Entendi, assistir", color = W4.Text, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { espera = null }) { Text("Cancelar", color = W4.TextMuted) } },
+        )
+    }
+    return { titulo, entrada, fonte ->
+        val abrir = { WebPlayerActivity.abrir(context, titulo, entrada, fonte) }
+        if (LocalStore.lerTexto(AVISO_WEB) == null) espera = abrir else abrir()
+    }
+}
+
+private const val AVISO_WEB = "aviso_web_visto"
 
 /** "Em breve" do site (ComingSoon): pílula de vidro sem toque, no lugar do Assistir de quem ainda não estreou. */
 @Composable
@@ -357,13 +495,20 @@ private fun AvisoNavegador(onFechar: () -> Unit, onAbrir: () -> Unit) {
 
 /**
  * "Fontes da web": o mesmo título nos players de outros sites, abertos dentro do app ([WebPlayerActivity]).
- * Por enquanto só no app Beta, para comparar com o navegador antes de ir para todo mundo.
+ * Por enquanto só no app Beta. [entrada] é onde fica guardado o minuto: a mesma do botão Assistir, para um continuar de
+ * onde o outro parou.
  */
 @Composable
-private fun FontesDaWeb(tmdb: Long?, temporada: Int? = null, episodio: Int? = null) {
-    if (!BuildConfig.BETA || tmdb == null) return
+private fun FontesDaWeb(titulo: FontesWeb.Titulo?, entrada: Entry) {
+    if (!BuildConfig.BETA || titulo == null) return
     val context = LocalContext.current
+    val abrir = rememberAbrirWeb()
     var aberto by remember { mutableStateOf(false) }
+    var navegador by remember { mutableStateOf(false) }
+    if (navegador) AvisoNavegador(onFechar = { navegador = false }) {
+        navegador = false
+        abrirNoNavegador(context, enderecoNoSite(titulo.tmdb, titulo.serie))
+    }
     Spacer(Modifier.height(10.dp))
     BotaoVidro("Fontes da web", Lucide.MonitorPlay, Modifier.widthIn(max = 340.dp).fillMaxWidth()) { aberto = true }
     if (aberto) AlertDialog(
@@ -372,16 +517,12 @@ private fun FontesDaWeb(tmdb: Long?, temporada: Int? = null, episodio: Int? = nu
         title = { Text("Fontes da web", color = W4.Text, fontWeight = FontWeight.Bold) },
         text = {
             Column {
-                Text(
-                    "São players de outros sites e podem mostrar anúncios. O app não deixa abrir outras janelas. " +
-                        "Se uma não tocar, tente a próxima.",
-                    color = W4.TextSecondary, fontSize = 14.sp,
-                )
+                Text("Se uma não tocar, tente a próxima.", color = W4.TextSecondary, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 FontesWeb.todas.forEach { f ->
                     Row(
                         Modifier.fillMaxWidth().clip(W4.RadiusMd)
-                            .clickable { aberto = false; WebPlayerActivity.abrir(context, f, tmdb, temporada, episodio) }
+                            .clickable { aberto = false; abrir(titulo, entrada, f) }
                             .padding(horizontal = 8.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -389,6 +530,11 @@ private fun FontesDaWeb(tmdb: Long?, temporada: Int? = null, episodio: Int? = nu
                         Text(f.audio.nome, color = W4.TextMuted, fontSize = 13.sp)
                     }
                 }
+                Text(
+                    "Nenhuma tocou? Abrir no navegador", color = W4.TextMuted, fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().clip(W4.RadiusMd).clickable { aberto = false; navegador = true }
+                        .padding(horizontal = 8.dp, vertical = 13.dp),
+                )
             }
         },
         confirmButton = { TextButton(onClick = { aberto = false }) { Text("Cancelar", color = W4.TextMuted) } },
@@ -476,7 +622,9 @@ fun DetalhesSerieV2(show: Show, nav: Nav) {
                                 (if (Repository.progress(alvo.url) != null) "Continuar" else "Assistir") + sufixo,
                                 pos, Repository.getDuration(alvo.url),
                             ) { tocar(alvo) }
-                            if (alvo.season != null && alvo.episode != null) FontesDaWeb(tmdbId, alvo.season, alvo.episode)
+                            if (tmdbId != null && alvo.season != null && alvo.episode != null) {
+                                FontesDaWeb(FontesWeb.Titulo(tmdbId, alvo.season, alvo.episode), alvo)
+                            }
                         }
                     }
                     if (result != null && alvo == null) {
@@ -764,6 +912,7 @@ private fun SecaoEpisodios(
     proximo: Triple<Int, Int, String?>?,
     alvo: Entry?,
     vistos: Set<String>,
+    vazio: String = "",
     onTocar: (Entry) -> Unit,
 ) {
     val doTmdb = load("temporada", tmdbId, atual) {
@@ -791,7 +940,7 @@ private fun SecaoEpisodios(
         Spacer(Modifier.height(12.dp))
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${episodios.size} episódio${if (episodios.size == 1) "" else "s"}", color = W4.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(if (episodios.isEmpty()) "" else "${episodios.size} episódio${if (episodios.size == 1) "" else "s"}", color = W4.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
         proximo?.let { (t, e, data) ->
             Text(
                 "Próximo: T$t E$e" + (dataCurta(data)?.let { " · $it" } ?: ""),
@@ -800,6 +949,11 @@ private fun SecaoEpisodios(
         }
     }
     Spacer(Modifier.height(12.dp))
+    // do tamanho dos cartões: a página não pula quando eles chegam
+    if (episodios.isEmpty()) {
+        Box(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) { Text(vazio, color = W4.TextMuted, fontSize = 13.sp) }
+        return
+    }
     val lista = rememberLazyListState()
     // abre a fileira no episódio do botão principal
     LaunchedEffect(atual, alvo?.url) {

@@ -16,6 +16,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -33,14 +34,23 @@ import androidx.activity.addCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dev.guisousa.badwolf.mobile.R
+import dev.guisousa.badwolf.mobile.data.Entry
+import dev.guisousa.badwolf.mobile.data.LocalStore
+import dev.guisousa.badwolf.mobile.data.Repository
 import dev.guisousa.minhatv.core.FontesWeb
+import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * Toca uma das [FontesWeb] dentro do app. É a página do player de outro site, sozinha na tela: sem as outras abas do
  * navegador e sem as janelas que os anúncios abrem, que jogam o filme para trás.
  *
- * O app não enxerga o vídeo (é a página que toca), então aqui não há "continuar assistindo" nem escolha de áudio.
+ * Quem toca o vídeo é a página. O minuto chega de dois jeitos ([Ponte]): há fontes que avisam sozinhas, como no site, e
+ * nas outras o [FontesWeb.OLHEIRO] acha o vídeo na página. Com ele o título entra no "Continuar assistindo".
  */
 class WebPlayerActivity : ComponentActivity() {
     private lateinit var raiz: FrameLayout
@@ -51,12 +61,26 @@ class WebPlayerActivity : ComponentActivity() {
     private var telaCheia: View? = null
     private var aoSairDaTelaCheia: WebChromeClient.CustomViewCallback? = null
     private var fonte = FontesWeb.todas.first()
+    private lateinit var titulo: FontesWeb.Titulo
+    private var entrada: Entry? = null // sem ela o app toca, mas não tem onde guardar o minuto
+    private val inicio = AtomicLong() // segundos: o ponto que o olheiro ainda vai pedir (lido em outra linha de execução)
+    private var retomarMs = 0L
+    private var ultimo: FontesWeb.Tempo? = null
+    private var tocadoSeg = 0.0
+    private var guardadoMs = 0L
     private val esconder = Runnable { barra.visibility = View.GONE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        fonte = FontesWeb.porId(savedInstanceState?.getString(FONTE) ?: intent.getStringExtra(FONTE))
+        fonte = FontesWeb.porId(savedInstanceState?.getString(FONTE) ?: intent.getStringExtra(FONTE) ?: LocalStore.lerTexto(FONTE_USADA))
+        titulo = FontesWeb.Titulo(
+            intent.getLongExtra(TMDB, 0),
+            intent.getIntExtra(TEMPORADA, -1).takeIf { it >= 0 },
+            intent.getIntExtra(EPISODIO, -1).takeIf { it >= 0 },
+        )
+        entrada = intent.getStringExtra(ENTRADA)?.let { runCatching { json.decodeFromString(Entry.serializer(), it) }.getOrNull() }
+        retomarMs = entrada?.let { Repository.getResume(it.url) } ?: 0L
         raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         carregando = ProgressBar(this)
         botaoFonte = botao("") { trocarFonte() }
@@ -95,6 +119,11 @@ class WebPlayerActivity : ComponentActivity() {
         // mesmo, no lugar do filme.
         settings.setSupportMultipleWindows(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        addJavascriptInterface(Ponte(), FontesWeb.PONTE)
+        // o player fica num quadro de outro site: só um código posto antes de a página abrir chega lá dentro
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(this, FontesWeb.OLHEIRO, setOf("*"))
+        }
         webViewClient = Navegacao()
         webChromeClient = Janelas()
     }
@@ -104,9 +133,11 @@ class WebPlayerActivity : ComponentActivity() {
         botaoFonte.text = "Fonte: ${fonte.nome}  ▾"
         carregando.visibility = View.VISIBLE
         mostrarBarra()
-        val temporada = intent.getIntExtra(TEMPORADA, -1).takeIf { it >= 0 }
-        val episodio = intent.getIntExtra(EPISODIO, -1).takeIf { it >= 0 }
-        val endereco = fonte.endereco(intent.getLongExtra(TMDB, 0), temporada, episodio)
+        ultimo = null
+        tocadoSeg = 0.0
+        val ponto = retomarMs / 1000
+        inicio.set(if (fonte.avisaTempo) 0 else ponto)
+        val endereco = fonte.endereco(titulo.tmdb, titulo.temporada, titulo.episodio, ponto)
         web?.loadDataWithBaseURL(FontesWeb.SITE, FontesWeb.pagina(endereco), "text/html", "utf-8", null)
     }
 
@@ -116,12 +147,65 @@ class WebPlayerActivity : ComponentActivity() {
             .setTitle("Fontes da web")
             .setSingleChoiceItems(nomes, FontesWeb.todas.indexOf(fonte)) { d, i ->
                 d.dismiss()
+                // a outra fonte começa de onde esta parou
+                guardar()
                 fonte = FontesWeb.todas[i]
+                LocalStore.gravarTexto(FONTE_USADA, fonte.id)
                 abrirFonte()
             }
             .setNegativeButton("Cancelar", null)
             .setOnDismissListener { esconderBarrasDoSistema() }
             .show()
+    }
+
+    /**
+     * O que a página pode chamar no app. Qualquer quadro dela alcança isto, até o de um anúncio: por isso só recebe o
+     * minuto, que é conferido antes de ser guardado, e só devolve o ponto de onde começar.
+     */
+    private inner class Ponte {
+        /** O aviso de tempo das fontes que o mandam, igual o site recebe. */
+        @JavascriptInterface
+        fun mensagem(texto: String) {
+            val t = FontesWeb.tempoDe(texto) ?: return
+            runOnUiThread { if (fonte.avisaTempo) anotar(t) }
+        }
+
+        /** O olheiro achou o filme e pergunta de onde começar. Só a primeira vez: depois a pessoa pode ter voltado a cena. */
+        @JavascriptInterface
+        fun inicio(): Double = inicio.getAndSet(0).toDouble()
+
+        @JavascriptInterface
+        fun video(posicao: Double, duracao: Double) {
+            val t = FontesWeb.tempo(posicao, duracao) ?: return
+            runOnUiThread { if (!fonte.avisaTempo) anotar(t) }
+        }
+    }
+
+    private fun anotar(t: FontesWeb.Tempo) {
+        if (isDestroyed) return
+        // o player passou sozinho para outro episódio: o minuto não é deste
+        if (t.episodio != null && (t.episodio != titulo.episodio || (t.temporada ?: titulo.temporada) != titulo.temporada)) return
+        val andou = t.posicao - (ultimo?.posicao ?: t.posicao)
+        if (andou > 0 && andou < 20) tocadoSeg += andou
+        ultimo = t
+        // A cada 10 s basta. O pulo na barra do player também cai aqui.
+        if (abs(t.posicao * 1000 - guardadoMs) >= 10_000) guardar()
+    }
+
+    private fun guardar() {
+        val t = ultimo ?: return
+        val posMs = (t.posicao * 1000).toLong()
+        // A fonte não obedeceu o ponto e abriu do começo: guardar agora apagaria onde a pessoa estava. Só depois de um
+        // minuto vendo dali é que o novo ponto vale.
+        if (posMs < retomarMs - 30_000 && tocadoSeg < 60) return
+        if (posMs == guardadoMs) return
+        Log.i(TAG, "tocando: ${fonte.id} ${t.posicao.toInt()}/${t.duracao.toInt()} s")
+        guardadoMs = posMs
+        retomarMs = posMs
+        val e = entrada ?: return
+        if (posMs < 5_000) return
+        Repository.addRecent(e)
+        Repository.saveResume(e.url, posMs, (t.duracao * 1000).toLong())
     }
 
     private inner class Navegacao : WebViewClient() {
@@ -223,9 +307,18 @@ class WebPlayerActivity : ComponentActivity() {
         outState.putString(FONTE, fonte.id)
     }
 
-    override fun onPause() { web?.onPause(); super.onPause() }
+    override fun onPause() {
+        guardar()
+        Repository.playbackActive = false
+        web?.onPause()
+        super.onPause()
+    }
 
-    override fun onResume() { super.onResume(); web?.onResume() }
+    override fun onResume() {
+        super.onResume()
+        Repository.playbackActive = true // o guia de TV espera: baixar aquilo tudo agora disputaria a internet com o filme
+        web?.onResume()
+    }
 
     override fun onDestroy() {
         barra.removeCallbacks(esconder)
@@ -256,15 +349,23 @@ class WebPlayerActivity : ComponentActivity() {
         private const val TEMPORADA = "temporada"
         private const val EPISODIO = "episodio"
         private const val FONTE = "fonte"
+        private const val ENTRADA = "entrada"
+        private const val FONTE_USADA = "fonte_web"
+        private val json = Json { ignoreUnknownKeys = true }
 
-        /** Sem temporada e episódio é filme. */
-        fun abrir(context: Context, fonte: FontesWeb.Fonte, tmdb: Long, temporada: Int? = null, episodio: Int? = null) {
+        /**
+         * [entrada] é o título como o app o guarda (do catálogo ou de [Repository.webEntry]): é nela que fica o minuto.
+         * Sem [fonte], abre a última escolhida.
+         */
+        fun abrir(context: Context, titulo: FontesWeb.Titulo, entrada: Entry, fonte: FontesWeb.Fonte? = null) {
+            if (fonte != null) LocalStore.gravarTexto(FONTE_USADA, fonte.id)
             context.startActivity(
                 Intent(context, WebPlayerActivity::class.java)
-                    .putExtra(FONTE, fonte.id)
-                    .putExtra(TMDB, tmdb)
-                    .putExtra(TEMPORADA, temporada ?: -1)
-                    .putExtra(EPISODIO, episodio ?: -1),
+                    .putExtra(FONTE, fonte?.id)
+                    .putExtra(TMDB, titulo.tmdb)
+                    .putExtra(TEMPORADA, titulo.temporada ?: -1)
+                    .putExtra(EPISODIO, titulo.episodio ?: -1)
+                    .putExtra(ENTRADA, json.encodeToString(Entry.serializer(), entrada)),
             )
         }
     }

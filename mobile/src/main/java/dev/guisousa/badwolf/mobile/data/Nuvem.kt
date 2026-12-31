@@ -1,5 +1,6 @@
 package dev.guisousa.badwolf.mobile.data
 
+import dev.guisousa.minhatv.core.FontesWeb
 import dev.guisousa.minhatv.core.NuvemCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,8 @@ object Nuvem {
         fun serieDoTmdb(tmdb: Long): Long?
         /** Nome e capa (endereço completo) para o site mostrar. */
         fun tituloECapa(url: String): Pair<String, String?>?
+        /** Título que não está no catálogo: a chave com que o app o guarda, ou null se este app não toca fontes da web. */
+        fun foraDoCatalogo(titulo: FontesWeb.Titulo, nome: String?, capa: String?): String? = null
         /** Onde parou: posição e duração em ms, e quando foi guardado (ms). null = não começou. */
         fun onde(url: String): Triple<Long, Long, Long>?
         /** Aplica o que veio da nuvem (sem mandar de volta). */
@@ -112,13 +115,25 @@ object Nuvem {
                 else -> Item(tmdb, "tv", null, null) // a série inteira (Minha lista)
             }
         }
-        else -> null
+        else -> FontesWeb.tituloDe(url)?.let { Item(it.tmdb, if (it.serie) "tv" else "movie", it.temporada, it.episodio) }
     }
 
     private fun urlDe(l: Local, tmdb: Long, tipo: String, temporada: Int?, episodio: Int?): String? = when (tipo) {
         "movie" -> l.filmeDoTmdb(tmdb)?.let { "$F$it" }
         "tv" -> l.serieDoTmdb(tmdb)?.let { sid -> if (temporada != null && episodio != null) "$E$sid:$temporada:$episodio" else "$E$sid" }
         else -> null
+    }
+
+    /** Como [urlDe], e o que não está no catálogo vira título das fontes da web, nos apps que tocam por elas. */
+    private fun urlOuWeb(l: Local, o: JsonObject, tmdb: Long, tipo: String): String? {
+        val temporada = o.int("season"); val episodio = o.int("episode")
+        urlDe(l, tmdb, tipo, temporada, episodio)?.let { return it }
+        val titulo = when {
+            tipo == "movie" -> FontesWeb.Titulo(tmdb)
+            tipo == "tv" && temporada != null && episodio != null -> FontesWeb.Titulo(tmdb, temporada, episodio)
+            else -> return null
+        }
+        return l.foraDoCatalogo(titulo, o.str("title"), o.str("poster_path"))
     }
 
     /** "https://image.tmdb.org/t/p/w342/abc.jpg" -> "/abc.jpg" (o site monta o endereço sozinho). */
@@ -220,14 +235,14 @@ object Nuvem {
         val limpoEm = l.ler("nuvem_limpo")?.toLongOrNull() ?: 0L
 
         // onde parou
-        val prog = pedir(token, "GET", "watch_progress?select=media_id,media_type,season,episode,playback_time,duration,percentage,updated_at&user_id=eq.${q(uid)}&order=updated_at.desc&limit=1000")
+        val prog = pedir(token, "GET", "watch_progress?select=media_id,media_type,season,episode,playback_time,duration,percentage,title,poster_path,updated_at&user_id=eq.${q(uid)}&order=updated_at.desc&limit=1000")
         val naNuvem = HashMap<String, Long>() // url -> quando mudou na nuvem
         val aplicados = ArrayList<String>() // em ordem: o mais recente primeiro
         val linhas = (json.parseToJsonElement(prog ?: "[]") as? JsonArray).orEmpty()
         linhas.forEach { el ->
             val o = el.jsonObject
             val tmdb = o.str("media_id")?.toLongOrNull() ?: return@forEach
-            val url = urlDe(l, tmdb, o.str("media_type") ?: "", o.int("season"), o.int("episode")) ?: return@forEach
+            val url = urlOuWeb(l, o, tmdb, o.str("media_type") ?: "") ?: return@forEach
             val em = msDe(o.str("updated_at"))
             if (em <= limpoEm) return@forEach // de antes de "limpar histórico" aqui: não volta
             naNuvem[url] = maxOf(em, naNuvem[url] ?: 0)
@@ -251,7 +266,7 @@ object Nuvem {
             val tipo = o.str("media_type") ?: return@forEach
             when (o.str("list_type")) {
                 "watchlist" -> urlDe(l, tmdb, tipo, null, null)?.let { favNuvem += it }
-                "watched" -> if (msDe(o.str("created_at")) > limpoEm) urlDe(l, tmdb, tipo, o.int("season"), o.int("episode"))?.let { l.aplicarVisto(it) }
+                "watched" -> if (msDe(o.str("created_at")) > limpoEm) urlOuWeb(l, o, tmdb, tipo)?.let { l.aplicarVisto(it) }
             }
         }
         // Minha lista: o que está na nuvem e não aqui entra; o que saiu da nuvem (e já tinha subido) sai daqui;

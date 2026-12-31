@@ -11,6 +11,7 @@ import dev.guisousa.minhatv.core.Jogo
 import dev.guisousa.minhatv.core.OndeAssistir
 import dev.guisousa.minhatv.core.Transmissao
 import dev.guisousa.minhatv.core.FenixAddon
+import dev.guisousa.minhatv.core.FontesWeb
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import dev.guisousa.minhatv.core.TmdbCore
@@ -29,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Tudo o que as telas e o player precisam. Os dados vêm prontos do servidor ([Catalogo]): canais com as
@@ -175,7 +177,14 @@ object Repository {
         override fun tmdbDaSerie(id: Long) = serieTmdb[id]
         override fun filmeDoTmdb(tmdb: Long) = tmdbFilme[tmdb]
         override fun serieDoTmdb(tmdb: Long) = tmdbSerie[tmdb]
+        override fun foraDoCatalogo(titulo: FontesWeb.Titulo, nome: String?, capa: String?): String? {
+            if (!BuildConfig.BETA) return null
+            // sem o nome não há o que mostrar no card (linha antiga do site, de antes de ele guardar o nome)
+            val n = nome?.takeIf { it.isNotBlank() } ?: webDe(titulo.chave)?.let { it.seriesName ?: it.name } ?: return null
+            return webEntry(titulo, n, TmdbCore.img(capa, "w500")).url
+        }
         override fun tituloECapa(url: String): Pair<String, String?>? {
+            if (FontesWeb.ehWeb(url)) return webDe(url)?.let { (it.seriesName ?: it.name) to it.logo }
             val d = dados ?: return null
             return when {
                 url.startsWith(F) -> idOf(url, F)?.let { d.filmePorId[it]?.first }?.let { it.t to it.p }
@@ -201,7 +210,7 @@ object Repository {
         override fun recentesVod(): List<String> = LocalStore.recentVod().map { it.url }
         override fun aplicarRecentes(urls: List<String>) {
             val d = dados ?: return
-            urls.asReversed().forEach { u -> entryOf(d, u)?.let { LocalStore.addRecent(it) } }
+            urls.asReversed().forEach { u -> (webDe(u) ?: entryOf(d, u))?.let { LocalStore.addRecent(it) } }
         }
         override fun ler(chave: String) = LocalStore.lerTexto(chave)
         override fun gravar(chave: String, valor: String?) = LocalStore.gravarTexto(chave, valor)
@@ -714,6 +723,32 @@ object Repository {
             )
         }
     }
+
+    // ---------- Fontes da web ----------
+
+    /** Títulos fora do catálogo já vistos nesta abertura do app, pela chave: a conta precisa do nome e da capa deles. */
+    private val web = ConcurrentHashMap<String, Entry>()
+
+    private fun webDe(url: String): Entry? =
+        if (!FontesWeb.ehWeb(url)) null else web[url] ?: LocalStore.recentVod().firstOrNull { it.url == url }
+
+    /** Título que não está no catálogo, como os outros: serve para tocar por [FontesWeb], guardar o minuto e virar card. */
+    fun webEntry(t: FontesWeb.Titulo, titulo: String, capa: String?): Entry = Entry(
+        name = if (t.serie) "$titulo · T${t.temporada} E${t.episodio}" else titulo,
+        url = t.chave,
+        logo = capa ?: webDe(t.chave)?.logo,
+        type = if (t.serie) ContentType.SERIES else ContentType.MOVIE,
+        seriesName = titulo.takeIf { t.serie },
+        season = t.temporada,
+        episode = t.episodio,
+    ).also { web[it.url] = it }
+
+    /** O último episódio aberto de uma série fora do catálogo. */
+    fun ultimoWeb(tmdb: Long): Entry? {
+        val serie = FontesWeb.Titulo(tmdb, 0, 0).chave.removeSuffix("0:0")
+        return LocalStore.recentVod().firstOrNull { it.url.startsWith(serie) }
+    }
+
     fun saveResume(url: String, position: Long, duration: Long) {
         val jaVisto = LocalStore.isWatched(url)
         val comecado = LocalStore.getResume(url) > 0

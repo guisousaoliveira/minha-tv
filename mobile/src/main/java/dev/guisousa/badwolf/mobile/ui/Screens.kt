@@ -141,7 +141,9 @@ fun HomeScreen(nav: Nav) {
     val recents by LocalStore.recentsVersion.collectAsState()
     val watched by Repository.watched.collectAsState()
     val rows = remember(lib.version) { Repository.homeRows() }
-    val cont = remember(recents, lib.version) { Repository.continueWatching() }
+    val cont = remember(recents, lib.version) {
+        Repository.continueWatching().filterNot { dev.guisousa.minhatv.core.FontesWeb.ehWeb(it.url) } // só a tela nova toca as fontes da web
+    }
     val myList = load(favs, lib.version) { Repository.favoriteItems() }
     val recentLive = remember(recents, lib.version) { Repository.recentLive().take(15) }
     // destaque no topo: os primeiros "Em alta" que têm imagem de fundo
