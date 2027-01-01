@@ -193,7 +193,7 @@ fun NaoEstaTocando(proxima: String, onProxima: () -> Unit, onFechar: () -> Unit)
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Não está tocando?", color = W4.Text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("A próxima é $proxima.", color = W4.TextSecondary, fontSize = 12.5.sp, lineHeight = 17.sp)
+                Text("Toque no play. Se não abrir, a próxima é $proxima.", color = W4.TextSecondary, fontSize = 12.5.sp, lineHeight = 17.sp)
             }
             Spacer(Modifier.width(10.dp))
             BotaoPrimario("Tentar outra", Lucide.RefreshCw, compacto = true, onClick = onProxima)

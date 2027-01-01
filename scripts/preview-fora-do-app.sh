@@ -70,18 +70,29 @@ certo "abriu dentro do app" "frente WebPlayerActivity"
 certo "oferece a próxima fonte" "adb logcat -d -s FontesWeb | grep -q 'não começou'"
 tap_text "Fechar"; sleep 1; foto 10-fechou
 certo "o recado fecha" "! naTela 'Não está tocando'"
-# dá o play no player do site e deixa tocar mais de 1 minuto
-read -r W H < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')
-for i in 1 2 3 4; do adb shell input tap $((H/2)) $((W/2)); sleep 3; adb logcat -d -s FontesWeb | grep -q 'tocando:' && break; done
-sleep 75; foto 11-tocando; adb logcat -d -s FontesWeb | tail -5
-adb shell input keyevent BACK; sleep 3; foto 12-voltou
-guardadas; certo "a fonte da web ficou guardada" "guardadas | grep -q 'web:tv:.*vidnest'"
+adb shell input keyevent BACK; sleep 3; foto 11-voltou
 # de novo pelo botão: com o aviso dispensado, abre direto
-tap_text "pela web"; sleep 6; certo "aviso dispensado: abre direto" "frente WebPlayerActivity"; foto 13-direto
-abrir 15; adb shell input swipe 540 1700 540 900 400; sleep 3; foto 14-continuar
-tap_text "Corner Gas"; sleep 4; adb shell input tap $((H/2)) $((W/2)); sleep 1; foto 15-continuou
-certo "continuar assistindo abre o player" "frente WebPlayerActivity"
-certo "na mesma fonte" "naTela 'Vidnest'"
+tap_text "pela web"; sleep 6; certo "aviso dispensado: abre direto" "frente WebPlayerActivity"
+
+# A última fonte. Só o 1Embed toca vídeo no celular virtual: toca nele, abre outro título em outra fonte (que vira a
+# última escolhida) e confere que o "Continuar assistindo" volta no 1Embed.
+certo "sem tocar, nada fica guardado" "! guardadas | grep -q 'web:'"
+abrir 15; buscar "interestela" "Interestelar"
+tap_text "Fontes da web"; sleep 3; tap_text "1Embed"; sleep 15
+for i in 1 2 3; do adb logcat -d -s FontesWeb | grep -q 'tocando: 1embed' && break; adb shell input tap 1170 540; sleep 12; done
+sleep 95; foto 12-tocando; adb logcat -d -s FontesWeb | grep 'tocando:' | tail -3
+adb shell input keyevent BACK; sleep 3
+guardadas; certo "a fonte da web ficou guardada" "guardadas | grep -q 'web:movie:157336|1embed\|web:movie:157336.*1embed'"
+abrir 15; buscar "corner%sga" "Corner Gas"
+adb logcat -c; tap_text "pela web"; sleep 12
+adb shell input tap 1800 600; sleep 1; adb shell input tap 524 93; sleep 3; foto 13-folha-no-player
+tap_text "Vidnest"; sleep 10
+certo "trocou a fonte dentro do player" "adb logcat -d -s FontesWeb | grep -q 'página pronta: vidnest'"
+abrir 15; foto 14-inicio
+for i in 1 2 3; do naTela 'Continuar assistindo' && break; adb shell input swipe 540 1700 540 1100 400; sleep 2; done
+foto 15-continuar; adb logcat -c; tap_text "Interestelar"; sleep 15; foto 16-continuou
+certo "continuar assistindo abre o player da web" "frente WebPlayerActivity"
+certo "na mesma fonte" "adb logcat -d -s FontesWeb | grep -q 'página pronta: 1embed'"
 adb logcat -d -b crash | tail -20
 certo "o app não fechou sozinho" "! adb logcat -d -b crash | grep -q $PKG"
 echo "falhas: $falhas"; [ $falhas = 0 ]
