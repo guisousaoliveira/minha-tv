@@ -6,6 +6,9 @@ OUT=previews
 mkdir -p "$OUT"
 PKG=dev.guisousa.badwolf.mobile.beta
 falhas=0
+# se o celular virtual cair, o adb espera por ele para sempre: desiste e termina com erro
+adb() { timeout 90 env adb "$@"; }
+vivo() { adb get-state > /dev/null 2>&1 || { echo "o celular virtual caiu"; exit 1; }; }
 certo() { if eval "$2"; then echo "ok   $1"; else echo "ERRO $1"; falhas=$((falhas+1)); fi; }
 naTela() { adb shell 'rm -f /sdcard/tela.xml; uiautomator dump /sdcard/tela.xml' > /dev/null 2>&1; adb exec-out cat /sdcard/tela.xml | grep -qi "$1"; }
 frente() { adb shell dumpsys activity activities | grep -m1 -E 'ResumedActivity' | grep -q "$1"; }
@@ -34,7 +37,7 @@ if nos:
   done
   echo "não achei '$1'"
 }
-abrir() { adb shell am start -S -n $PKG/dev.guisousa.badwolf.mobile.ui.MainActivity > /dev/null; sleep "$1"; }
+abrir() { vivo; adb shell am start -S -n $PKG/dev.guisousa.badwolf.mobile.ui.MainActivity > /dev/null; sleep "$1"; }
 # $1 = o que digitar (incompleto, para o campo não ser confundido com o resultado), $2 = o resultado
 buscar() {
   tap_text "Buscar"; sleep 3; tap_text "Buscar filmes"; sleep 1
@@ -80,7 +83,7 @@ certo "sem tocar, nada fica guardado" "! guardadas | grep -q 'web:'"
 abrir 15; buscar "interestela" "Interestelar"
 tap_text "Fontes da web"; sleep 3; tap_text "1Embed"; sleep 15
 for i in 1 2 3; do adb logcat -d -s FontesWeb | grep -q 'tocando: 1embed' && break; adb shell input tap 1170 540; sleep 12; done
-sleep 95; foto 12-tocando; adb logcat -d -s FontesWeb | grep 'tocando:' | tail -3
+sleep 75; vivo; foto 12-tocando; adb logcat -d -s FontesWeb | grep 'tocando:' | tail -3
 adb shell input keyevent BACK; sleep 3
 guardadas; certo "a fonte da web ficou guardada" "guardadas | grep -q 'web:movie:157336|1embed\|web:movie:157336.*1embed'"
 abrir 15; buscar "corner%sga" "Corner Gas"
