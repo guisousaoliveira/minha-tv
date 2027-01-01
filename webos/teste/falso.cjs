@@ -70,6 +70,7 @@ function supabase(r, u) {
   conta.pedidos.push(met + " " + u.pathname.split("/").pop());
   const passa = (l) => Array.from(u.searchParams).every(([k, v]) => {
     if (["select", "order", "limit", "on_conflict"].indexOf(k) >= 0) return true;
+    if (k === "or") return v.slice(1, -1).split(",").some((c) => { const [, col, op, val] = c.match(/^(\w+)\.(lte|is)\.(.*)$/); return op === "is" ? l[col] == null : Date.parse(l[col]) <= Date.parse(JSON.parse(val)); });
     const x = l[k];
     if (v === "is.null") return x == null;
     const i = v.indexOf("."), op = v.slice(0, i), val = v.slice(i + 1);

@@ -33,7 +33,7 @@ object NuvemCore {
         pct >= 95 || (vistoLaEm != null && vistoLaEm >= em - FOLGA) -> Linha.VISTO
         emAqui == null && pct >= 88 && vistoAqui -> Linha.NADA // terminou aqui; a conta ficou com os créditos
         posMs > MINIMO && durMs > 60_000 -> Linha.ONDE
-        emAqui == null && !vistoAqui -> Linha.COMECADO
+        emAqui == null -> Linha.COMECADO // mesmo já visto antes: foi aberto de novo, e o site mostra
         else -> Linha.NADA
     }
 

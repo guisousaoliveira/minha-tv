@@ -35,7 +35,9 @@ class NuvemCoreTest {
     @Test fun `aberto no site numa fonte que nao diz o minuto conta como comecado`() {
         assertEquals(NuvemCore.Linha.COMECADO, linha(0, 100_000, 0.0)) // é assim que o site grava ao abrir
         assertEquals(NuvemCore.Linha.NADA, linha(0, 100_000, 0.0, aqui = 50_000)) // já tem o minuto daqui: fica ele
-        assertEquals(NuvemCore.Linha.NADA, linha(0, 100_000, 0.0, visto = true))
+        assertEquals(NuvemCore.Linha.COMECADO, linha(0, 100_000, 0.0, vistoLa = 50_000, visto = true)) // visto antes e aberto de novo
+        assertEquals(NuvemCore.Linha.COMECADO, linha(0, 100_000, 0.0, em = 0)) // o site gravou sem data
+        assertEquals(NuvemCore.Linha.VISTO, linha(0, 100_000, 0.0, vistoLa = 150_000, visto = true))
         assertEquals(NuvemCore.Linha.NADA, linha(0, 100_000, 0.0, aqui = 100_000)) // já aplicado
         assertEquals(NuvemCore.Linha.ONDE, linha(600_000, 6_000_000, 10.0, em = 200_000, aqui = 100_000)) // o minuto chegou depois
         assertTrue(NuvemCore.SEM_MINUTO in 1 until NuvemCore.MINIMO)

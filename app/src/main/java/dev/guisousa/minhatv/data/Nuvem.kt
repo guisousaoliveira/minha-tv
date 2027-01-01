@@ -247,6 +247,10 @@ object Nuvem {
         val linhasListas = (json.parseToJsonElement(listas ?: "[]") as? JsonArray).orEmpty().map { it.jsonObject }
         fun id(o: JsonObject) = "${o.str("media_type")}:${o.str("media_id")}:${o.int("season")}:${o.int("episode")}"
         val vistoLa = linhasListas.filter { it.str("list_type") == "watched" }.groupBy(::id) { msDe(it.str("created_at")) }.mapValues { it.value.max() }
+        // os vistos entram antes de onde parou: o que foi reaberto depois de visto volta para a fileira (e "visto" zera a posição)
+        linhasListas.filter { it.str("list_type") == "watched" && msDe(it.str("created_at")) > limpoEm }.forEach { o ->
+            o.str("media_id")?.toLongOrNull()?.let { urlOuWeb(l, o, it, o.str("media_type") ?: "") }?.let { l.aplicarVisto(it) }
+        }
         val titulos = HashSet<String>()
         linhas.forEach { el ->
             val o = el.jsonObject
@@ -254,7 +258,7 @@ object Nuvem {
             val tmdb = o.str("media_id")?.toLongOrNull() ?: return@forEach
             val url = urlOuWeb(l, o, tmdb, o.str("media_type") ?: "") ?: return@forEach
             val em = msDe(o.str("updated_at"))
-            if (em <= limpoEm) return@forEach // de antes de "limpar histórico" aqui: não volta
+            if (em in 1..limpoEm) return@forEach // de antes de "limpar histórico" aqui: não volta
             naNuvem[url] = maxOf(em, naNuvem[url] ?: 0)
             val pos = ((o.num("playback_time") ?: 0.0) * 1000).toLong()
             val dur = ((o.num("duration") ?: 0.0) * 1000).toLong()
@@ -275,7 +279,6 @@ object Nuvem {
             val tipo = o.str("media_type") ?: return@forEach
             when (o.str("list_type")) {
                 "watchlist" -> urlDe(l, tmdb, tipo, null, null)?.let { favNuvem += it }
-                "watched" -> if (msDe(o.str("created_at")) > limpoEm) urlOuWeb(l, o, tmdb, tipo)?.let { l.aplicarVisto(it) }
             }
         }
         // Minha lista: o que está na nuvem e não aqui entra; o que saiu da nuvem (e já tinha subido) sai daqui;
@@ -453,11 +456,14 @@ object Nuvem {
         }
     }
 
+    /** O site já gravou linhas sem data: sem incluir essas, o que foi tirado da fileira voltava. */
+    private fun ateOuSemData(em: Long) = "or=" + q("(updated_at.lte.\"${agoraIso(em)}\",updated_at.is.null)")
+
     /** Só apaga o que é de antes da remoção: se voltou a assistir depois (aqui ou em outro aparelho), fica. */
     private fun apagarRemovidos(token: String, uid: String, l: Local) {
         l.ler("nuvem_limpar")?.toLongOrNull()?.let { em ->
             val ate = q(agoraIso(em))
-            pedir(token, "DELETE", "watch_progress?user_id=eq.${q(uid)}&updated_at=lte.$ate")
+            pedir(token, "DELETE", "watch_progress?user_id=eq.${q(uid)}&${ateOuSemData(em)}")
             pedir(token, "DELETE", "user_lists?user_id=eq.${q(uid)}&list_type=eq.watched&created_at=lte.$ate")
             runCatching {
                 for (tipo in listOf("v2:f:", "v2:e:", "web:")) pedir(token, "DELETE", "user_sources?user_id=eq.${q(uid)}&chave=like.${q("$tipo*")}&updated_at=lte.$ate")
@@ -468,7 +474,7 @@ object Nuvem {
         if (fila.isEmpty()) return
         for (linha in fila) {
             val (tipo, tmdb, em) = linha.split('|')
-            pedir(token, "DELETE", "watch_progress?user_id=eq.${q(uid)}&media_id=eq.$tmdb&media_type=eq.$tipo&updated_at=lte.${q(agoraIso(em.toLong()))}")
+            pedir(token, "DELETE", "watch_progress?user_id=eq.${q(uid)}&media_id=eq.$tmdb&media_type=eq.$tipo&${ateOuSemData(em.toLong())}")
         }
         l.gravar("nuvem_remover", null)
     }

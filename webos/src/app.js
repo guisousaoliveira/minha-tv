@@ -1089,7 +1089,7 @@ const Nuvem = {
     linhas.forEach((o) => {
       titulos[o.media_type + o.media_id] = 1;
       const k = this.chaveOuWeb(o), web = k && k[0] === "w", em = Date.parse(o.updated_at) || 0;
-      if (!k || em <= limpo) return;
+      if (!k || (em && em <= limpo)) return; // sem data: o site já gravou assim
       naNuvem[k] = Math.max(em, naNuvem[k] || 0);
       const aqui = prog[k], pos = +o.playback_time || 0, dur = +o.duration || 0, pct = +o.percentage || 0;
       // a mesma regra do NuvemCore.linha
@@ -1098,7 +1098,7 @@ const Nuvem = {
       else if (!aqui && pct >= 88 && vistos[k]) { /* terminou aqui; a conta ficou com os créditos */ }
       else if (pos > 5 && dur > 60) prog[k] = { pos, dur, em };
       // a fonte do site não disse o minuto: conta como começado (só os 15 que o site também mostra)
-      else if (!aqui && !vistos[k] && Object.keys(titulos).length <= 15) prog[k] = { pos: 0, dur: 0, em };
+      else if (!aqui && Object.keys(titulos).length <= 15) prog[k] = { pos: 0, dur: 0, em };
       // fora do catálogo o card só tem o que a conta guardou
       if (web && prog[k]) { if (o.title) prog[k].titulo = o.title; if (o.poster_path) prog[k].capa = o.poster_path; if (!prog[k].titulo) delete prog[k]; }
     });
@@ -1241,7 +1241,7 @@ const Nuvem = {
     const em = store("nuvem_limpar");
     if (!em) return;
     const ate = encodeURIComponent(new Date(em).toISOString());
-    await this.pedir("DELETE", "watch_progress?" + this.eu() + "&updated_at=lte." + ate);
+    await this.pedir("DELETE", "watch_progress?" + this.eu() + "&or=" + encodeURIComponent('(updated_at.lte."' + new Date(em).toISOString() + '",updated_at.is.null)'));
     await this.pedir("DELETE", "user_lists?" + this.eu() + "&list_type=eq.watched&created_at=lte." + ate);
     try {
       for (const t of ["v2:f:", "v2:e:", "web:"]) await this.pedir("DELETE", "user_sources?" + this.eu() + "&chave=like." + t + "*&updated_at=lte." + ate);
