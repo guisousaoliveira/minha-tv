@@ -193,7 +193,8 @@ class WebPlayerActivity : ComponentActivity() {
     private fun conferirSeTocou() {
         // sem o olheiro não dá para saber se as fontes que não avisam o minuto estão tocando: não incomoda à toa
         if (ultimo != null || !(fonte.avisaTempo || WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))) return
-        if (escolhendo || !Repository.playbackActive) raiz.postDelayed(conferir, 5_000) else recado = Recado.PARADO
+        if (escolhendo || !Repository.playbackActive) raiz.postDelayed(conferir, 5_000)
+        else { Log.i(TAG, "não começou: ${fonte.id}"); recado = Recado.PARADO }
     }
 
     /**
