@@ -1,16 +1,55 @@
 name: Gerar APK
 
+# Monta só o que mudou desde a última versão publicada (scripts/publicar.py) e, no main, publica uma versão com todos
+# os arquivos: os novos mais os que não mudaram, iguais aos da versão anterior. A versão só aparece no fim, completa,
+# então os links do site não quebram no meio. Rodado à mão fora do main é ensaio: faz tudo, menos publicar.
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      tudo:
+        description: Remontar tudo, mesmo o que não mudou
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
+# uma publicação por vez: a seguinte compara com a que acabou de sair
+concurrency:
+  group: build-${{ github.ref }}
+
 jobs:
+  plano:
+    runs-on: ubuntu-latest
+    outputs:
+      tv: ${{ steps.p.outputs.tv }}
+      celular: ${{ steps.p.outputs.celular }}
+      windows: ${{ steps.p.outputs.windows }}
+      lg: ${{ steps.p.outputs.lg }}
+      samsung: ${{ steps.p.outputs.samsung }}
+      esportes: ${{ steps.p.outputs.esportes }}
+      inst_lg: ${{ steps.p.outputs.inst_lg }}
+      inst_samsung: ${{ steps.p.outputs.inst_samsung }}
+      algo: ${{ steps.p.outputs.algo }}
+      base: ${{ steps.p.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Testar a regra
+        run: python3 scripts/teste_publicar.py
+      - name: O que mudou
+        id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publicar.py plano ${{ inputs.tudo && '--tudo' || '' }}
+
   build:
+    needs: plano
+    if: needs.plano.outputs.tv == 'true' || needs.plano.outputs.celular == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,44 +66,32 @@ jobs:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          ./gradlew --no-daemon :core:test \
+            ${{ needs.plano.outputs.tv == 'true' && ':app:testReleaseUnitTest :app:assembleRelease' || '' }} \
+            ${{ needs.plano.outputs.celular == 'true' && ':mobile:testReleaseUnitTest :mobile:assembleRelease' || '' }}
 
       - name: Renomear APKs
         run: |
-          cp app/build/outputs/apk/release/app-release.apk MinhaTV.apk
-          cp mobile/build/outputs/apk/release/mobile-release.apk Mobile-BadWolfTV.apk
+          [ ! -f app/build/outputs/apk/release/app-release.apk ] || cp app/build/outputs/apk/release/app-release.apk MinhaTV.apk
+          [ ! -f mobile/build/outputs/apk/release/mobile-release.apk ] || cp mobile/build/outputs/apk/release/mobile-release.apk Mobile-BadWolfTV.apk
 
       - uses: actions/upload-artifact@v4
+        if: needs.plano.outputs.tv == 'true'
         with:
           name: MinhaTV-apk
           path: MinhaTV.apk
-
-      # TVs com o app antigo baixam o primeiro .apk do release, e o GitHub lista em ordem alfabética:
-      # o do celular precisa ter nome depois de "MinhaTV.apk" (por isso "Mobile-...")
-      - name: Publicar release
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Minha TV 1.0.${{ github.run_number }}
-          files: MinhaTV.apk
-          make_latest: true
-
-      - name: Juntar o APK do celular
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          files: Mobile-BadWolfTV.apk
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
+        if: needs.plano.outputs.celular == 'true'
         with:
           name: Mobile-BadWolfTV-apk
           path: Mobile-BadWolfTV.apk
+          if-no-files-found: error
 
   windows:
-    needs: build
-    if: github.event_name != 'pull_request'
+    needs: plano
+    if: needs.plano.outputs.windows == 'true' && github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -97,14 +124,9 @@ jobs:
           name: BadWolfTV-Windows-exe
           path: BadWolfTV-Windows.exe
 
-      - name: Juntar o instalador ao release
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          files: BadWolfTV-Windows.exe
-
   webos:
+    needs: plano
+    if: needs.plano.outputs.lg == 'true' || needs.plano.outputs.samsung == 'true' || needs.plano.outputs.esportes == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -133,21 +155,10 @@ jobs:
             webos-esportes/BadWolfEsportes-LG.ipk
             webos-esportes/BadWolfEsportes-simulador.zip
 
-      - name: Juntar os apps de LG e Samsung ao release
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          files: |
-            webos/BadWolfTV-LG.ipk
-            webos/BadWolfTV-Samsung.wgt
-            webos/samsung/instalador/BadWolfTV-Samsung-Instalador.cmd
-            webos-esportes/BadWolfEsportes-LG.ipk
-
   # O app da LG/Samsung aberto num navegador, prints de todas as telas
   webos-prints:
-    needs: webos
-    if: github.event_name != 'pull_request'
+    needs: [plano, webos]
+    if: (needs.plano.outputs.lg == 'true' || needs.plano.outputs.samsung == 'true') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -174,15 +185,23 @@ jobs:
 
   # Instaladores da Samsung e da LG, testados com o app desta versão contra TVs de mentira
   instaladores-tv:
-    needs: webos
-    if: github.event_name != 'pull_request'
+    needs: [plano, webos]
+    # o app da TV pode não ter mudado (webos pulado): aí o teste usa o da última versão
+    if: ${{ !cancelled() && needs.webos.result != 'failure' && (needs.plano.outputs.inst_lg == 'true' || needs.plano.outputs.inst_samsung == 'true') && github.event_name != 'pull_request' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: needs.webos.result == 'success'
         with:
           name: BadWolf-webOS-IPKs
+      - name: O app da última versão
+        if: needs.webos.result != 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ needs.plano.outputs.base }}" -p BadWolfTV-LG.ipk -p BadWolfTV-Samsung.wgt -D webos
       - name: Montar
         shell: pwsh
         run: |
@@ -198,17 +217,40 @@ jobs:
           path: |
             fotos
             instalador/saida/*/*.exe
-      - name: Juntar os instaladores ao release
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-        uses: softprops/action-gh-release@v2
+
+  publicar:
+    needs: [plano, build, windows, webos, instaladores-tv]
+    if: ${{ !cancelled() && needs.plano.outputs.algo == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          files: |
-            instalador/saida/Samsung/BadWolfTV-Samsung-Instalador.exe
-            instalador/saida/LG/BadWolfTV-LG-Instalador.exe
+          path: novos
+      - name: Juntar os novos com os que não mudaram
+        env:
+          PLANO: ${{ toJSON(needs.plano.outputs) }}
+        run: |
+          python3 scripts/publicar.py juntar ${{ github.run_number }} novos pronto
+          mv pronto/notas.md . && cat notas.md && ls -l pronto
+      # TVs com o app antigo baixam o primeiro .apk da lista: o da TV vai primeiro, e o do celular tem nome depois
+      # dele na ordem alfabética (por isso "Mobile-..."). Só deixa de ser rascunho quando está completa.
+      - name: Publicar
+        if: github.ref == 'refs/heads/main'
+        run: |
+          v="1.0.${{ github.run_number }}"
+          gh release create "v$v" --draft --target "$GITHUB_SHA" --title "Minha TV $v" --notes-file notas.md pronto/MinhaTV.apk
+          rm pronto/MinhaTV.apk
+          gh release upload "v$v" pronto/*
+          gh release edit "v$v" --draft=false --latest
 
   preview:
-    needs: build
+    needs: [plano, build]
+    if: needs.plano.outputs.tv == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -254,7 +296,8 @@ jobs:
 
   # TV virtual com root, só para testar o aviso de "Conta desconectada"
   preview-conta:
-    needs: build
+    needs: [plano, build]
+    if: needs.plano.outputs.tv == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -25,7 +25,7 @@ O app não vem com nenhuma lista: ele toca as listas que você adicionar.
 2. O GitHub Actions compila sozinho (aba **Actions**, ~5 minutos).
 3. O APK sai em **Releases** → `MinhaTV.apk` (e também como artefato do workflow).
 
-Cada envio novo gera uma versão nova, que instala **por cima** da anterior (a chave de assinatura fica em `keystore/`).
+Cada envio novo gera uma versão nova, que instala **por cima** da anterior (a chave de assinatura fica em `keystore/`). Só o que mudou é montado de novo; o resto é o mesmo arquivo da versão anterior, e cada app só avisa quando a parte dele mudou (regra em `scripts/publicar.py`). Para remontar tudo, rode "Gerar APK" à mão com a opção `tudo`.
 
 ## Como instalar na TV
 

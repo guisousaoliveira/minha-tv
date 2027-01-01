@@ -2193,13 +2193,18 @@ const Atualizador = {
     }
     return 0;
   },
+  // versão deste app dentro da publicação (as notas trazem a de cada arquivo; ver scripts/publicar.py)
+  versaoDe(o, arquivo) {
+    try { const v = JSON.parse(/<!-- versoes (\{.*?\}) -->/.exec(o.body)[1])[arquivo]; if (v) return v; } catch (e) { /* publicação antiga */ }
+    return String(o.tag_name || "").replace(/^v/, "");
+  },
   async verificar() {
     if (!VERSAO_APP || VERSAO_APP === "dev") return null;
     try {
       const r = await comTempo(fetch(this.LATEST, { headers: { Accept: "application/vnd.github+json" } }), 12000);
       if (!r.ok) return null;
       const o = await r.json();
-      const versao = String(o.tag_name || "").replace(/^v/, "");
+      const versao = this.versaoDe(o, this.ASSET);
       if (!versao || this.comparar(versao, VERSAO_APP) <= 0) return null;
       const asset = (o.assets || []).find((x) => x.name === this.ASSET);
       if (!asset || !asset.browser_download_url) return null;

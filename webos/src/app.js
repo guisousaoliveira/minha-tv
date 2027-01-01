@@ -3618,13 +3618,18 @@ const Atualizador = {
     for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
     return 0;
   },
+  // versão deste app dentro da publicação (as notas trazem a de cada arquivo; ver scripts/publicar.py)
+  versaoDe(o, arquivo) {
+    try { const v = JSON.parse(/<!-- versoes (\{.*?\}) -->/.exec(o.body)[1])[arquivo]; if (v) return v; } catch (e) { /* publicação antiga */ }
+    return String(o.tag_name || "").replace(/^v/, "");
+  },
   async verificar(avisar) {
     if (VERSAO_APP === "dev") { if (avisar) toast("Esta é uma versão de teste"); return; }
     try {
       const r = await comTempo(fetch(this.LATEST, { headers: { Accept: "application/vnd.github+json" } }), 12000);
       if (!r.ok) throw new Error(String(r.status));
       const o = await r.json();
-      const versao = String(o.tag_name || "").replace(/^v/, "");
+      const versao = this.versaoDe(o, Plataforma.pacote);
       const asset = (o.assets || []).filter((x) => x.name === Plataforma.pacote)[0];
       if (!versao || !asset || this.comparar(versao, VERSAO_APP) <= 0) { if (avisar) toast("Você já está na versão mais nova"); return; }
       this.oferecer(versao, asset.browser_download_url);
