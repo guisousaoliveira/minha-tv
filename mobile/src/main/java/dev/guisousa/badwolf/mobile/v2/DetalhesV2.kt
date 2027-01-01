@@ -263,12 +263,14 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                     votos = d?.votos ?: 0,
                 ) {
                     val achou = fenix
+                    if (lancado && achou?.isEmpty() == true) AvisoForaDoApp()
                     when {
                         !lancado -> EmBreve()
                         achou == null -> AreaAssistir("Procurando fontes…", 0, 0, carregando = true) {}
                         achou.isNotEmpty() -> AreaAssistir("Assistir", 0, 0) { PlaybackQueue.start(context, achou.take(1), 0) }
                         filme != null -> AreaAssistir(
-                            if (resume > 0) "Continuar de ${relogio(resume)}" else "Assistir", resume, Repository.getDuration(filme.url),
+                            if (resume > 0) "Continuar pela web de ${relogio(resume)}" else "Assistir pela web", resume, Repository.getDuration(filme.url),
+                            web = true,
                         ) { assistirWeb(filme) }
                         else -> {
                             val alvo = serie?.alvo
@@ -276,13 +278,12 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                             else {
                                 val pos = Repository.getResume(alvo.url)
                                 AreaAssistir(
-                                    (if (pos > 0) "Continuar" else "Assistir") + " T${alvo.season} E${alvo.episode}",
-                                    pos, Repository.getDuration(alvo.url),
+                                    (if (pos > 0) "Continuar" else "Assistir") + " T${alvo.season} E${alvo.episode} pela web",
+                                    pos, Repository.getDuration(alvo.url), web = true,
                                 ) { assistirWeb(alvo) }
                             }
                         }
                     }
-                    if (lancado) (if (t.serie) serie?.alvo else filme)?.let { FontesDaWeb(FontesWeb.tituloDe(it.url), it) }
                     Acoes(
                         listOfNotNull(
                             filme?.takeIf { resume > 0 && achou?.isEmpty() == true }?.let { f ->
@@ -369,47 +370,54 @@ private fun rememberSerieWeb(
     return SerieWeb(temporadas, atual, { escolhida = it }, episodios, alvo)
 }
 
-/**
- * Abre um título pelas fontes da web, dentro do app. Só na primeira vez avisa que o player é de outro site; os
- * cuidados com abas e janelas ficaram no aviso do navegador, porque aqui elas não abrem.
- */
+/** Abre um título pelas fontes da web, dentro do app. Sem [aviso] abre direto: é o "Continuar assistindo". */
 @Composable
-internal fun rememberAssistirWeb(): (Entry) -> Unit {
-    val abrir = rememberAbrirWeb()
+internal fun rememberAssistirWeb(aviso: Boolean = true): (Entry) -> Unit {
+    val abrir = rememberAbrirWeb(aviso)
     return { e -> FontesWeb.tituloDe(e.url)?.let { abrir(it, e, null) } }
 }
 
+/** O que a pessoa pediu para abrir, enquanto o [ModalWeb] está na tela. */
+private class PedidoWeb(val titulo: FontesWeb.Titulo, val entrada: Entry, val fonte: FontesWeb.Fonte)
+
 @Composable
-internal fun rememberAbrirWeb(): (FontesWeb.Titulo, Entry, FontesWeb.Fonte?) -> Unit {
+internal fun rememberAbrirWeb(aviso: Boolean = true): (FontesWeb.Titulo, Entry, FontesWeb.Fonte?) -> Unit {
     val context = LocalContext.current
-    var espera by remember { mutableStateOf<(() -> Unit)?>(null) }
-    espera?.let { continuar ->
-        AlertDialog(
-            onDismissRequest = { espera = null },
-            containerColor = W4.Surface,
-            title = { Text("Antes de começar", color = W4.Text, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Este título toca pelo player de outro site e pode mostrar anúncios. " +
-                        "Se não tocar, toque na tela e troque a fonte no alto.",
-                    color = W4.TextSecondary, fontSize = 14.sp,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { espera = null; LocalStore.gravarTexto(AVISO_WEB, "1"); continuar() }) {
-                    Text("Entendi, assistir", color = W4.Text, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = { TextButton(onClick = { espera = null }) { Text("Cancelar", color = W4.TextMuted) } },
-        )
+    var pedido by remember { mutableStateOf<PedidoWeb?>(null) }
+    var trocando by remember { mutableStateOf(false) }
+    var navegador by remember { mutableStateOf<FontesWeb.Titulo?>(null) }
+    navegador?.let { t ->
+        AvisoNavegador(onFechar = { navegador = null }) { navegador = null; abrirNoNavegador(context, enderecoNoSite(t.tmdb, t.serie)) }
+    }
+    pedido?.let { p ->
+        if (trocando) FolhaDeFontes(
+            atual = p.fonte.id,
+            testadas = WebPlayerActivity.testadas(p.titulo),
+            serie = p.titulo.serie,
+            onFechar = { trocando = false },
+            onNavegador = { trocando = false; pedido = null; navegador = p.titulo },
+        ) { f -> trocando = false; pedido = PedidoWeb(p.titulo, p.entrada, f) }
+        else ModalWeb(
+            foraDoApp = FontesWeb.ehWeb(p.entrada.url), serie = p.titulo.serie, fonte = p.fonte,
+            onTrocar = { trocando = true }, onFechar = { pedido = null },
+        ) { naoMostrar ->
+            pedido = null
+            LocalStore.gravarTexto(AVISO_WEB, "1")
+            if (naoMostrar) LocalStore.gravarTexto(SEM_AVISO_WEB, "1")
+            WebPlayerActivity.abrir(context, p.titulo, p.entrada, p.fonte)
+        }
     }
     return { titulo, entrada, fonte ->
-        val abrir = { WebPlayerActivity.abrir(context, titulo, entrada, fonte) }
-        if (LocalStore.lerTexto(AVISO_WEB) == null) espera = abrir else abrir()
+        // título do app em que a pessoa escolheu uma fonte da web: ela já viu de onde vem, basta avisar na primeira vez
+        val avisa = aviso && LocalStore.lerTexto(SEM_AVISO_WEB) == null &&
+            (FontesWeb.ehWeb(entrada.url) || LocalStore.lerTexto(AVISO_WEB) == null)
+        if (avisa) pedido = PedidoWeb(titulo, entrada, fonte ?: FontesWeb.porId(WebPlayerActivity.ultimaFonte(titulo)))
+        else WebPlayerActivity.abrir(context, titulo, entrada, fonte)
     }
 }
 
 private const val AVISO_WEB = "aviso_web_visto"
+private const val SEM_AVISO_WEB = "aviso_web_dispensado"
 
 /** "Em breve" do site (ComingSoon): pílula de vidro sem toque, no lugar do Assistir de quem ainda não estreou. */
 @Composable
@@ -490,7 +498,7 @@ private fun FontesDaWeb(titulo: FontesWeb.Titulo?, entrada: Entry) {
         abrirNoNavegador(context, enderecoNoSite(titulo.tmdb, titulo.serie))
     }
     Spacer(Modifier.height(10.dp))
-    BotaoVidro("Fontes da web", Lucide.MonitorPlay, Modifier.widthIn(max = 340.dp).fillMaxWidth()) { aberto = true }
+    BotaoVidro("Fontes da web", Lucide.Globe, Modifier.widthIn(max = 340.dp).fillMaxWidth()) { aberto = true }
     if (aberto) FolhaDeFontes(
         atual = WebPlayerActivity.ultimaFonte(titulo),
         testadas = WebPlayerActivity.testadas(titulo),
@@ -762,10 +770,12 @@ private fun AreaAssistir(
     duracao: Long,
     icone: List<String>? = Lucide.Play,
     carregando: Boolean = false,
+    web: Boolean = false, // toca pelo player de outro site: outro botão, para não parecer que é do app
     onClick: () -> Unit,
 ) {
     Column(Modifier.widthIn(max = 340.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        BotaoPrimario(texto, if (carregando) null else icone, Modifier.fillMaxWidth().alpha(if (carregando) 0.6f else 1f), onClick = onClick)
+        if (web) BotaoWeb(texto, Modifier.fillMaxWidth(), onClick)
+        else BotaoPrimario(texto, if (carregando) null else icone, Modifier.fillMaxWidth().alpha(if (carregando) 0.6f else 1f), onClick = onClick)
         if (posicao > 0 && duracao > 0) {
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

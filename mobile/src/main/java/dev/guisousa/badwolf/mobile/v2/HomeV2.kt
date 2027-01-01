@@ -481,8 +481,8 @@ private fun episodioDe(e: Entry): String {
 @Composable
 internal fun ContinuarAssistindo(itens: List<Entry>, titulo: String = "Continue Assistindo") {
     val context = LocalContext.current
-    val assistirWeb = rememberAssistirWeb()
-    val abrirWeb = rememberAbrirWeb()
+    val assistirWeb = rememberAssistirWeb(aviso = false)
+    val abrirWeb = rememberAbrirWeb(aviso = false)
     TituloSecao(titulo)
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(itens, key = { _, e -> e.url }) { i, e ->

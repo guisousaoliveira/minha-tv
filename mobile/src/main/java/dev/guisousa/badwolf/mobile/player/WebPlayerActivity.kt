@@ -25,7 +25,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -42,8 +41,11 @@ import androidx.webkit.WebViewFeature
 import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.LocalStore
 import dev.guisousa.badwolf.mobile.data.Repository
+import dev.guisousa.badwolf.mobile.v2.AbrindoPelaWeb
 import dev.guisousa.badwolf.mobile.v2.FolhaDeFontes
+import dev.guisousa.badwolf.mobile.v2.NaoEstaTocando
 import dev.guisousa.badwolf.mobile.v2.W4Theme
+import dev.guisousa.badwolf.mobile.v2.proximaFonte
 import dev.guisousa.minhatv.core.FontesWeb
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicLong
@@ -59,7 +61,6 @@ import kotlin.math.abs
 class WebPlayerActivity : ComponentActivity() {
     private lateinit var raiz: FrameLayout
     private lateinit var barra: LinearLayout
-    private lateinit var carregando: ProgressBar
     private lateinit var botaoFonte: TextView
     private var web: WebView? = null
     private var telaCheia: View? = null
@@ -74,6 +75,8 @@ class WebPlayerActivity : ComponentActivity() {
     private var lembrada: String? = null // a fonte que já ficou guardada como a última deste título
     private var guardadoMs = 0L
     private var escolhendo by mutableStateOf(false) // a folha de fontes está aberta
+    private var recado by mutableStateOf(Recado.NADA)
+    private val conferir = Runnable { conferirSeTocou() }
     private val esconder = Runnable { barra.visibility = View.GONE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,14 +91,14 @@ class WebPlayerActivity : ComponentActivity() {
         entrada = intent.getStringExtra(ENTRADA)?.let { runCatching { json.decodeFromString(Entry.serializer(), it) }.getOrNull() }
         retomarMs = entrada?.let { Repository.getResume(it.url) } ?: 0L
         raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        carregando = ProgressBar(this)
         botaoFonte = botao("") { escolhendo = true }
         barra = LinearLayout(this).apply {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             addView(botao("‹  Voltar") { finish() })
             addView(botaoFonte, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(8) })
         }
-        raiz.addView(carregando, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        // antes da barra: fica por baixo dela e da tela cheia do player
+        raiz.addView(recados(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         raiz.addView(barra, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START))
         raiz.addView(folha(), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         setContentView(raiz)
@@ -137,8 +140,10 @@ class WebPlayerActivity : ComponentActivity() {
 
     private fun abrirFonte() {
         sairDaTelaCheia()
-        botaoFonte.text = "Fonte: ${fonte.nome}  ▾"
-        carregando.visibility = View.VISIBLE
+        botaoFonte.text = "Pela web: ${fonte.nome}  ▾"
+        recado = Recado.ABRINDO
+        raiz.removeCallbacks(conferir)
+        raiz.postDelayed(conferir, PACIENCIA)
         mostrarBarra()
         ultimo = null
         tocadoSeg = 0.0
@@ -157,15 +162,38 @@ class WebPlayerActivity : ComponentActivity() {
                     testadas = testadas(titulo),
                     serie = titulo.serie,
                     onFechar = { escolhendo = false },
-                ) { nova ->
-                    escolhendo = false
-                    guardar() // a outra fonte começa de onde esta parou
-                    fonte = nova
-                    LocalStore.gravarTexto(FONTE_USADA, nova.id)
-                    abrirFonte()
+                ) { nova -> escolhendo = false; trocar(nova) }
+            }
+        }
+    }
+
+    private fun recados() = ComposeView(this).apply {
+        setContent {
+            W4Theme {
+                when (recado) {
+                    Recado.ABRINDO -> AbrindoPelaWeb(fonte.nome)
+                    Recado.PARADO -> {
+                        val proxima = proximaFonte(fonte.id, testadas(titulo))
+                        NaoEstaTocando(proxima.nome, { trocar(proxima) }) { recado = Recado.NADA }
+                    }
+                    Recado.NADA -> Unit
                 }
             }
         }
+    }
+
+    private fun trocar(nova: FontesWeb.Fonte) {
+        guardar() // a outra fonte começa de onde esta parou
+        fonte = nova
+        LocalStore.gravarTexto(FONTE_USADA, nova.id)
+        abrirFonte()
+    }
+
+    /** Passou um tempo e o vídeo não andou: oferece a próxima fonte. Com a folha aberta ou o app atrás, espera mais. */
+    private fun conferirSeTocou() {
+        // sem o olheiro não dá para saber se as fontes que não avisam o minuto estão tocando: não incomoda à toa
+        if (ultimo != null || !(fonte.avisaTempo || WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))) return
+        if (escolhendo || !Repository.playbackActive) raiz.postDelayed(conferir, 5_000) else recado = Recado.PARADO
     }
 
     /**
@@ -206,6 +234,7 @@ class WebPlayerActivity : ComponentActivity() {
             }
         }
         ultimo = t
+        recado = Recado.NADA
         // A cada 10 s basta. O pulo na barra do player também cai aqui.
         if (abs(t.posicao * 1000 - guardadoMs) >= 10_000) guardar()
     }
@@ -226,6 +255,8 @@ class WebPlayerActivity : ComponentActivity() {
         Repository.saveResume(e.url, posMs, (t.duracao * 1000).toLong())
     }
 
+    private enum class Recado { NADA, ABRINDO, PARADO }
+
     private inner class Navegacao : WebViewClient() {
         /**
          * A página de fora é nossa e nunca muda de endereço: quem tenta é anúncio, levando a tela inteira embora.
@@ -243,7 +274,7 @@ class WebPlayerActivity : ComponentActivity() {
 
         override fun onPageFinished(view: WebView, url: String?) {
             Log.i(TAG, "página pronta: ${fonte.id}")
-            carregando.visibility = View.GONE
+            if (recado == Recado.ABRINDO) recado = Recado.NADA
         }
 
         /** Faltou memória e o Android derrubou a página. Sem tratar isto, ele derrubaria o app junto. */
@@ -340,6 +371,7 @@ class WebPlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         barra.removeCallbacks(esconder)
+        raiz.removeCallbacks(conferir)
         // fora da tela antes de destruir: senão o som continua por um instante e o Android reclama
         web?.let { raiz.removeView(it); it.destroy() }
         web = null
@@ -361,6 +393,7 @@ class WebPlayerActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "FontesWeb"
+        private const val PACIENCIA = 25_000L // tempo para a página abrir e o vídeo começar
         private val PAGINAS = setOf("https", "http")
         private val INTERNOS = setOf("about", "blob", "data") // pedaços que o próprio player monta
         private const val TMDB = "tmdb"

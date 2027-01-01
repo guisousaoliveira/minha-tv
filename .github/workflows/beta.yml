@@ -8,6 +8,12 @@ on:
   push:
     branches: [redesign]
   workflow_dispatch:
+    inputs:
+      roteiro:
+        description: 'fontes = abre cada fonte da web; fora-do-app = o aviso, o botão e a última fonte'
+        default: fontes-web
+        type: choice
+        options: [fontes-web, fora-do-app]
 
 permissions:
   contents: write
@@ -79,7 +85,7 @@ jobs:
           profile: pixel_5
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash scripts/preview-fontes-web.sh
+          script: bash scripts/preview-${{ inputs.roteiro }}.sh
 
       - uses: actions/upload-artifact@v4
         if: always()

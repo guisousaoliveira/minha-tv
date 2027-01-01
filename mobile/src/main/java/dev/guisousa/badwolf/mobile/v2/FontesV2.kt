@@ -41,6 +41,12 @@ import dev.guisousa.minhatv.core.FontesWeb
 private const val FAVORITAS = "fontes_favoritas"
 private val FILTROS = listOf("Todas" to null, "Dublado" to FontesWeb.Audio.DUBLADO, "Legendado" to FontesWeb.Audio.LEGENDADO)
 
+private fun favoritasGuardadas() = LocalStore.lerTexto(FAVORITAS).orEmpty().split(',').filter { it.isNotBlank() }
+
+/** A próxima a tentar, na mesma ordem da folha (favoritas primeiro). */
+fun proximaFonte(atual: String, testadas: Set<String>): FontesWeb.Fonte =
+    FontesWeb.proxima(FontesWeb.lista(favoritasGuardadas()), atual, testadas)
+
 /**
  * A escolha da fonte, igual à do site: folha que sobe de baixo, com filtro de áudio, favoritas e a próxima a tentar.
  * Serve a tela do título (em pé) e o player (deitado). [atual] é a fonte marcada e [testadas] as já abertas neste título.
@@ -59,7 +65,7 @@ fun FolhaDeFontes(
     val larga = tela.screenWidthDp >= 560
     val colunas = if (larga) 4 else 2
     var audio by remember { mutableStateOf<FontesWeb.Audio?>(null) }
-    var favoritas by remember { mutableStateOf(LocalStore.lerTexto(FAVORITAS).orEmpty().split(',').filter { it.isNotBlank() }) }
+    var favoritas by remember { mutableStateOf(favoritasGuardadas()) }
     // a ordem só muda ao abrir de novo ou trocar o filtro: marcar a estrela não pode fazer o cartão fugir do dedo
     val lista = remember(audio) { FontesWeb.lista(favoritas, audio) }
     val (podemFalhar, boas) = remember(lista) { lista.partition { it.instavel && it.id !in favoritas } }
