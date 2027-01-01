@@ -28,6 +28,10 @@ function Tv($script, [string[]]$opcoes) {
   return @{ p = $p; log = $log }
 }
 
+# PC com Windows antigo (.NET 4.5): nada pode depender de método mais novo
+dotnet run --project "$aqui\net45\Net45.csproj" -- @($Quais | ForEach-Object { (Resolve-Path "$saida\$_\*.exe").Path })
+Conferir 'roda no .NET 4.5' ($LASTEXITCODE -eq 0)
+
 if ($Quais -contains 'Samsung') {
   $exe = Join-Path $saida 'Samsung\BadWolfTV-Samsung-Instalador.exe'; $app = Resolve-Path "$aqui\..\..\webos\BadWolfTV-Samsung.wgt" -ErrorAction SilentlyContinue
   $com = @("/pasta=$tmp\samsung"); if ($app) { $com += "/app=$app" }
@@ -52,6 +56,10 @@ if ($Quais -contains 'LG') {
   Copy-Item $exe "$tmp\Demo-Instalador-LG.exe"                # o nome "Demo" já basta
   $r = Rodar "$tmp\Demo-Instalador-LG.exe" 'lg-demo' @('/x', '/responder=A1b2C3')
   Conferir 'demonstração vai até o fim' ($r.codigo -eq 0 -and $r.texto -match 'Tudo pronto')
+  $r = Rodar $exe 'lg-net-antigo' ($com + '/net=378389' + '/paradas=2') 600    # baixa e chama o .NET da Microsoft de verdade
+  Conferir '.NET antigo: explica, baixa e instala' ($r.texto -match 'Falta uma peça do Windows' -and $r.texto -match 'net instalado: ')
+  Get-Process BadWolfTV-LG-Instalador -ErrorAction SilentlyContinue | Stop-Process
+  Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce BadWolfTV-Instalador -ErrorAction SilentlyContinue
   $tv = Tv 'tv_lg_falsa.py' @('--ip', $meuIp)
   $r = Rodar $exe 'lg-pronta' ($com + '/responder=A1b2C3')
   $l = Get-Content $tv.log -Raw

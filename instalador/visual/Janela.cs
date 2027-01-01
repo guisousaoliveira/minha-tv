@@ -15,6 +15,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace BadWolf.Instalador
 {
@@ -110,7 +111,7 @@ namespace BadWolf.Instalador
             return espera.Task;
         });
 
-        public void Andamento(int passo, string titulo, string detalhe, double? porcento) => Dispatcher.BeginInvoke(new Action(() =>
+        public void Andamento(int passo, string titulo, string detalhe, double? porcento) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
         {
             if (andamentoTitulo != titulo)
             {

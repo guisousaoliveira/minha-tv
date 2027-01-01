@@ -47,6 +47,9 @@ namespace BadWolf.Instalador
             };
             j.Loaded += async (s, e) =>
             {
+#if LG
+                if (!await Componente.Conferir(j)) { j.Close(); return; }
+#endif
                 await Rodar(j);
                 j.Close();
             };
@@ -54,6 +57,7 @@ namespace BadWolf.Instalador
             return Environment.ExitCode;
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]      // no .NET antigo, nem chega a ser lido
         static Task Rodar(Janela j)
         {
 #if WINDOWS

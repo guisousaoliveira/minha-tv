@@ -4,6 +4,7 @@
     dotnet build -c Release -p:Alvo=Samsung                                      -> BadWolfTV-Samsung-Instalador.exe
     dotnet build -c Release -p:Alvo=LG                                           -> BadWolfTV-LG-Instalador.exe
   Usa o .NET Framework que já vem no Windows 10 e 11, então é um .exe só e não precisa instalar nada antes.
+  Em Windows mais antigo (.NET 4.5) também abre; o da LG, que precisa do 4.6.2, instala o que falta (Componente.cs).
 -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -31,7 +32,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="nucleo\*.cs;visual\*.cs" />
-    <Compile Remove="nucleo\FluxoLg.cs" Condition="'$(Alvo)' != 'LG'" />
+    <Compile Remove="nucleo\FluxoLg.cs;nucleo\Componente.cs" Condition="'$(Alvo)' != 'LG'" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" Condition="'$(Alvo)' == 'LG'" />
     <Reference Include="PresentationCore;PresentationFramework;WindowsBase;System.Xaml;System.Security" />

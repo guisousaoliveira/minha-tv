@@ -1,0 +1,12 @@
+<!--
+  Confere que o começo do instalador roda no .NET 4.5 (PC antigo), onde ele precisa conseguir avisar e instalar o .NET novo.
+  Uso: dotnet run, passando os .exe prontos.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><LangVersion>latest</LangVersion></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net45" Version="1.0.3" GeneratePathProperty="true" ExcludeAssets="all" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>net45</_Parameter1><_Parameter2>$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net45)/build/.NETFramework/v4.5</_Parameter2></AssemblyAttribute>
+  </ItemGroup>
+</Project>
