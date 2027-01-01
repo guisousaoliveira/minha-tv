@@ -95,25 +95,6 @@ class CoreTests {
     }
 
     @Test
-    fun updaterCore_soAvisaQuemMudou() {
-        // publicação 200 com só o celular novo; a TV e o Windows são os mesmos arquivos da 195
-        val sample = """{"tag_name":"v1.0.200","body":"Mudou: Celular.\n\n<!-- versoes {\"BadWolfTV-Windows.exe\": \"1.0.195\", \"MinhaTV.apk\": \"1.0.195\", \"Mobile-BadWolfTV.apk\": \"1.0.200\"} -->\n",
-            "assets":[{"name":"MinhaTV.apk","browser_download_url":"https://ex/tv"},{"name":"Mobile-BadWolfTV.apk","browser_download_url":"https://ex/cel"},
-            {"name":"BadWolfTV-Windows.exe","browser_download_url":"https://ex/win"},{"name":"BadWolfTV-LG.ipk","browser_download_url":"https://ex/lg"}]}"""
-        assertNull(UpdaterCore.parseRelease(sample, AppPlatform.ANDROID_TV, "1.0.195", 195))
-        assertNull(UpdaterCore.parseRelease(sample, AppPlatform.WINDOWS, "1.0.195"))
-        val celular = UpdaterCore.parseRelease(sample, AppPlatform.ANDROID_MOBILE, "1.0.195", 195)
-        assertEquals("1.0.200", celular?.name)
-        assertEquals("Mudou: Celular.", celular?.notes)
-        // quem está atrasado recebe, com o número certo
-        assertEquals("1.0.195", UpdaterCore.parseRelease(sample, AppPlatform.ANDROID_TV, "1.0.190", 190)?.name)
-        // arquivo sem versão anotada: vale a da publicação. Notas vazias (null) também
-        assertEquals("1.0.200", UpdaterCore.parseRelease(sample, AppPlatform.WEBOS_TV, "1.0.195")?.name)
-        val semNotas = """{"tag_name":"v1.0.200","body":null,"assets":[{"name":"MinhaTV.apk","browser_download_url":"https://ex/tv"}]}"""
-        assertEquals("1.0.200", UpdaterCore.parseRelease(semNotas, AppPlatform.ANDROID_TV, "1.0.195", 195)?.name)
-    }
-
-    @Test
     fun tmdbClassificacaoEDuracao() {
         assertEquals("14", TmdbCore.normalizarClassificacao("A14"))
         assertEquals("L", TmdbCore.normalizarClassificacao("AL"))

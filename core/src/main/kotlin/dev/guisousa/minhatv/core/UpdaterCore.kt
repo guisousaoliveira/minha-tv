@@ -3,7 +3,6 @@ package dev.guisousa.minhatv.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -71,16 +70,6 @@ object UpdaterCore {
         return 0
     }
 
-    private val MARCA_VERSOES = Regex("""<!-- versoes (\{.*?\}) -->""")
-
-    /**
-     * Uma publicação nova pode trazer só um app novo e repetir os outros (scripts/publicar.py). A versão de cada
-     * arquivo vem escondida nas notas; sem olhar ela, o app que não mudou avisaria de atualização para sempre.
-     */
-    private fun versaoDoArquivo(notas: String, arquivo: String): String? = runCatching {
-        MARCA_VERSOES.find(notas)?.let { Json.parseToJsonElement(it.groupValues[1]).jsonObject[arquivo]?.jsonPrimitive?.content }
-    }.getOrNull()
-
     /** Faz o parse do JSON de release do GitHub para uma plataforma específica. */
     fun parseRelease(
         jsonText: String,
@@ -90,8 +79,7 @@ object UpdaterCore {
     ): AppRelease? {
         val o = Json.parseToJsonElement(jsonText).jsonObject
         val tag = o["tag_name"]?.jsonPrimitive?.content ?: return null
-        val body = o["body"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val version = versaoDoArquivo(body, platform.assetName) ?: tag.removePrefix("v")
+        val version = tag.removePrefix("v")
         val code = version.substringAfterLast('.').toIntOrNull() ?: 0
         val newer = if (currentCode > 0 && code > 0) code > currentCode else compareVersions(version, currentVersion) > 0
         if (!newer) return null
@@ -103,7 +91,7 @@ object UpdaterCore {
             }
             ?: return null
         val url = chosen["browser_download_url"]?.jsonPrimitive?.content ?: return null
-        val notes = body.replace(MARCA_VERSOES, "").trim()
+        val notes = o["body"]?.jsonPrimitive?.content?.trim().orEmpty()
         val htmlUrl = o["html_url"]?.jsonPrimitive?.content.orEmpty()
         return AppRelease(code = code, name = version, downloadUrl = url, notes = notes, htmlUrl = htmlUrl)
     }
