@@ -58,7 +58,7 @@ const nomesReais = async (chave) => {
   await Promise.all(filmes.map((c, i) => um("movie", IDS.f[i], c)).concat(series.map((c, i) => um("tv", IDS.s[i], c))));
 };
 /** Supabase de mentira (só o que a sincronização usa): tabelas na memória, com os filtros eq, is.null, lte e gte. */
-const conta = { user_id: "u-teste", watch_progress: [], user_lists: [], profiles: [{ user_id: "u-teste", username: "Teste" }], pedidos: [] };
+const conta = { user_id: "u-teste", watch_progress: [], user_lists: [], user_sources: [], profiles: [{ user_id: "u-teste", username: "Teste" }], pedidos: [] };
 exports.conta = conta;
 function supabase(r, u) {
   const q = r.request(), met = q.method(), cab = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -66,17 +66,24 @@ function supabase(r, u) {
   if (met === "OPTIONS") return resp(200);
   if (u.pathname.indexOf("/auth/v1/") === 0) return u.pathname.indexOf("logout") > 0 ? resp(204) : resp(200, { access_token: "novo", refresh_token: "r2", expires_in: 3600, user: { id: conta.user_id } });
   const tab = conta[u.pathname.split("/").pop()];
+  if (!tab) return resp(404, { code: "PGRST205" }); // tabela que a conta ainda não tem
   conta.pedidos.push(met + " " + u.pathname.split("/").pop());
   const passa = (l) => Array.from(u.searchParams).every(([k, v]) => {
-    if (["select", "order", "limit"].indexOf(k) >= 0) return true;
+    if (["select", "order", "limit", "on_conflict"].indexOf(k) >= 0) return true;
     const x = l[k];
     if (v === "is.null") return x == null;
     const i = v.indexOf("."), op = v.slice(0, i), val = v.slice(i + 1);
     if (op === "eq") return String(x) === val;
+    if (op === "like") return String(x).indexOf(val.replace(/\*$/, "")) === 0;
     const a = isNaN(+val) ? Date.parse(x) : +x, b = isNaN(+val) ? Date.parse(val) : +val;
     return op === "lte" ? a <= b : a >= b;
   });
   if (met === "GET") return resp(200, tab.filter(passa));
+  if (met === "POST" && u.searchParams.get("on_conflict")) { // upsert
+    const ch = u.searchParams.get("on_conflict").split(",");
+    JSON.parse(q.postData()).forEach((b) => { const l = tab.filter((x) => ch.every((c) => x[c] === b[c]))[0]; if (l) Object.assign(l, b); else tab.push(b); });
+    return resp(201);
+  }
   if (met === "POST") { const b = JSON.parse(q.postData()); tab.push(Object.assign({ id: "n" + Math.random(), created_at: new Date().toISOString() }, b)); return resp(201); }
   if (met === "PATCH") { tab.filter(passa).forEach((l) => Object.assign(l, JSON.parse(q.postData()))); return resp(204); }
   const fica = tab.filter((l) => !passa(l));

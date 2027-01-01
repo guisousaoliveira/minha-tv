@@ -2289,5 +2289,5 @@ const Atualizador = {
   },
 };
 
-window.BadWolf = { Cat, Player, Telas, Foco, Usuario, Conta, Esporte, Placar, Atualizador, versao: VERSAO_APP };
+window.BadWolf = { Cat, Player, Telas, Foco, Usuario, Ultimas, Conta, Esporte, Placar, Atualizador, versao: VERSAO_APP };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();

@@ -3750,5 +3750,5 @@ const Atualizador = {
   },
 };
 
-window.BadWolf = { abrirItem, itemDoCard, Cat, Player, Telas, Foco, Nav, Usuario, Conta, Nuvem, Plataforma, Eventos, Atualizador, versao: VERSAO_APP };
+window.BadWolf = { abrirItem, itemDoCard, Cat, Player, Telas, Foco, Nav, Usuario, Conta, Nuvem, Ultimas, Plataforma, Eventos, Atualizador, versao: VERSAO_APP };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();

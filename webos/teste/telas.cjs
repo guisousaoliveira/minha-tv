@@ -152,9 +152,27 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
       await U(() => window.BadWolf.Nuvem.sincronizar(true));
       r = await U(() => ({ p: window.BadWolf.Usuario.progresso(), f: window.BadWolf.Usuario.favs() }));
       certo(!r.p["f:1"] && r.p["f:5"] && r.f.indexOf("f:3") < 0, "tirado no site, saiu daqui (o resto ficou)");
+      // última fonte: o resumo é o mesmo do :core, o que veio de outro aparelho vale aqui e o que tocou aqui sobe
+      certo(await U(() => window.BadWolf.Ultimas.resumo("foobar")) === "bf9cf968", "o resumo da fonte é igual ao dos apps");
+      await U(() => window.BadWolf.Nuvem.enviarFontes()); conta.user_sources.length = 0;
+      const res = (x) => U((t) => window.BadWolf.Ultimas.resumo(t), x), src = (k, v, min) => ({ user_id: "u-teste", chave: k, fonte: v, updated_at: h(min) });
+      conta.user_sources.push(src("v2:c:1", (await res("https://b.invalid/1.m3u8")) + "|||", 1), src("v2:e:101", "|" + (await res("dois.invalid")) + "|leg|leg", 1), src("web:movie:1", "vidcore", 1));
+      await U(() => window.BadWolf.Nuvem.sincronizar(true));
+      const canal = () => U(() => { const P = window.BadWolf.Player; P.canalAtual = { id: 1 }; const r = P.montarTentativas([{ u: "https://a.invalid/1.m3u8" }, { u: "https://b.invalid/1.m3u8" }, { u: "https://c.invalid/1.m3u8" }], true).map((t) => t.orig[8]).filter((x, i, l) => l.indexOf(x) === i).join(""); P.canalAtual = null; return r; });
+      certo((await canal()) === "bac", "o canal abre na fonte que tocou no outro aparelho");
+      await U(() => { const b = window.BadWolf; b.Ultimas.tocou("v2:c:1", { u: "https://c.invalid/1.m3u8" }); }); certo((await canal()) === "cba" || (await canal()) === "cab", "a última que tocou passa na frente");
+      const serie = () => U(() => { const P = window.BadWolf.Player; P.item = { chave: "e:101:2:3" }; const r = P.montarTentativas([{ u: "https://um.invalid/d", v: "dub" }, { u: "https://dois.invalid/d", v: "dub" }, { u: "https://um.invalid/l", v: "leg" }, { u: "https://dois.invalid/l", v: "leg" }], false).map((t) => t.orig.slice(8)).join(" "); P.item = null; return r; });
+      certo((await serie()) === "dois.invalid/l um.invalid/l um.invalid/d dois.invalid/d", "outro episódio: mesmo servidor e mesma versão");
+      await U(() => window.BadWolf.Nuvem.enviarFontes()); await page.waitForTimeout(500);
+      certo(conta.user_sources.filter((l) => l.chave === "v2:c:1")[0].fonte.indexOf(await res("https://c.invalid/1.m3u8")) === 0, "a fonte que tocou aqui subiu para a conta");
+      certo(!conta.user_sources.some((l) => /invalid|http/.test(l.fonte)), "o endereço da fonte nunca sobe");
       await U(() => { ["progresso", "vistos"].forEach((k) => localStorage.removeItem("bw." + k)); window.BadWolf.Nuvem.historicoLimpo(); }); await page.waitForTimeout(600);
       certo(!conta.watch_progress.length, "limpar o histórico limpa a conta");
+      certo(conta.user_sources.map((l) => l.chave).join() === "v2:c:1", "e as fontes dos títulos; a dos canais fica");
       await U(() => window.BadWolf.Nuvem.sincronizar(true)); r = await U(() => Object.keys(window.BadWolf.Usuario.progresso()).length); certo(!r, "e nada volta");
+      // conta sem a tabela das fontes: o resto sincroniza igual
+      const guardada = conta.user_sources; delete conta.user_sources;
+      certo(await U(() => window.BadWolf.Nuvem.sincronizar(true)), "sem a tabela das fontes o resto sincroniza"); conta.user_sources = guardada;
       await U(() => { window.BadWolf.Conta.sair(); }); await page.waitForTimeout(300);
       certo(await U(() => !localStorage.getItem("bw.nuvem_uid")), "sair da conta esquece as anotações");
     }),
