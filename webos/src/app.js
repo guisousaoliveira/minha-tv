@@ -1333,7 +1333,7 @@ const Nav = {
       el._ok = () => { clearTimeout(this._t); if (this.aba === a.id && Telas.pilha.length === 1) this.entrar(); else this.abrir(a.id); };
       return el;
     };
-    this.el = h("div#nav.linha", { id: "nav" }, [
+    this.el = h("div.linha", { id: "nav" }, [
       h("div.marca", null, [h("img", { src: "logo.png" }), h("span", { text: "BAD WOLF" })]),
       h("div.pilula", null, ABAS.map((a) => item(a))), h("div.meio"),
       item({ id: "busca", t: "Buscar", ico: "Search" }, true), item({ id: "ajustes", t: "Ajustes", ico: "Settings" }, true),
@@ -3577,9 +3577,14 @@ async function abrirApp() {
     ]);
     return;
   }
-  Nav.montar();
-  Nav.abrir("inicio");
-  Foco.definir(Nav.item("inicio"));
+  try {
+    Nav.montar();
+    Nav.abrir("inicio");
+    Foco.definir(Nav.item("inicio"));
+  } catch (e) { // sem isto, a abertura ficaria girando em 100% para sempre, sem dizer o motivo
+    splash("O app não conseguiu abrir nesta TV (" + e.message + ").", [{ t: "Tentar de novo", f: () => location.reload() }]);
+    return;
+  }
   if (!Conta.conectado() && !store("viu_conta")) {
     store("viu_conta", 1);
     abrirEntrar(() => setTimeout(() => { if (Nav.noMenu()) Nav.entrar(); }, 0));

@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -144,6 +144,17 @@ jobs:
         run: |
           (cd webos && npm ci --no-audit --no-fund && python3 build.py)
           (cd webos-esportes && npm ci --no-audit --no-fund && python3 build.py)
+      # As TVs têm navegador velho, que não atualiza: se travar nelas, não publica
+      - name: Abrir todas as telas em navegadores de TV de 2018 e 2020
+        if: needs.plano.outputs.lg == 'true' || needs.plano.outputs.samsung == 'true'
+        timeout-minutes: 9
+        run: webos/teste/navegador-antigo.sh prints-antiga
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: previa-tv-antiga
+          path: prints-antiga/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: BadWolf-webOS-IPKs

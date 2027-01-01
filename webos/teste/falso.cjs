@@ -51,6 +51,7 @@ function catalogo(nome) {
   if (nome.indexOf("fichas/s_") === 0) { const o = {}; series.forEach((s) => { o[s.id] = { s: SIN, eps }; }); return o; }
   return PARTES[nome];
 }
+exports.catalogo = catalogo;
 /** Troca nome e capa dos cartões inventados pelos de verdade. */
 const nomesReais = async (chave) => {
   const um = async (tipo, id, c) => { const d = await (await fetch("https://api.themoviedb.org/3/" + tipo + "/" + id + "?language=pt-BR&api_key=" + chave)).json(); c.t = d.title || d.name || c.t; if (d.poster_path) c.p = "https://image.tmdb.org/t/p/w342" + d.poster_path; if (d.backdrop_path) c.b = d.backdrop_path.slice(1); c.a = +(d.release_date || d.first_air_date || "2020").slice(0, 4); };
