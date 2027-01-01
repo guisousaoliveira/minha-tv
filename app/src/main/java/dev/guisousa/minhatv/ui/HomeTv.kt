@@ -167,7 +167,7 @@ fun HomeTv(lib: Library, nav: Nav) {
               }
             }
             item(FILEIRAS_INICIO_TV[0].caminho) { Ancorada(1) { FileiraTmdbTv(FILEIRAS_INICIO_TV[0], nav, primeiraFileira) } }
-            if (cont.isNotEmpty()) item("continuar") { Ancorada(2) { ContinuarTv(cont) } }
+            if (cont.isNotEmpty()) item("continuar") { Ancorada(2) { ContinuarTv(cont, nav) } }
             val base = if (cont.isNotEmpty()) 3 else 2
             FILEIRAS_INICIO_TV.drop(1).forEachIndexed { n, f -> item(f.caminho) { Ancorada(base + n) { FileiraTmdbTv(f, nav) } } }
         }
@@ -374,9 +374,10 @@ internal fun MetaTv(t: TmdbCore.Item) {
 
 /** "Continuar assistindo": o que você começou, com a barrinha do quanto já viu. */
 @Composable
-internal fun ContinuarTv(cont: List<Entry>, prefixo: String = "cont") {
+internal fun ContinuarTv(cont: List<Entry>, nav: Nav, prefixo: String = "cont") {
     val context = LocalContext.current
     TituloSecaoTv("Continuar assistindo")
+    val nossos = remember(cont) { cont.filter { Repository.itemTmdb(it) == null } }
     FileiraTv {
         items(cont.size, key = { cont[it].url }) { i ->
             val e = cont[i]
@@ -384,7 +385,8 @@ internal fun ContinuarTv(cont: List<Entry>, prefixo: String = "cont") {
                 PosterCard(
                     e.name, e.logo, key = "$prefixo:${e.url}", progress = Repository.progress(e.url) ?: 0f,
                     tmdbTitle = e.seriesName ?: e.name, tv = e.type == ContentType.SERIES,
-                    onClick = { PlaybackQueue.start(context, cont, i) },
+                    // fora do catálogo: Detalhes do TMDB, que procura no Fenix ou mostra o QR Code do site
+                    onClick = { Repository.itemTmdb(e)?.let { abrirTitulo(nav, it) } ?: PlaybackQueue.start(context, nossos, nossos.indexOf(e)) },
                 )
             }
         }

@@ -55,6 +55,14 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
+// Os testes gravam numa pasta própria: nunca no histórico e na conta de quem usa o app neste computador.
+tasks.named<Test>("test") {
+    val pasta = layout.buildDirectory.dir("teste-dados").get().asFile
+    environment("APPDATA", File(pasta, "roaming").path)
+    environment("LOCALAPPDATA", File(pasta, "local").path)
+    doFirst { pasta.deleteRecursively() }
+}
+
 // ---------- VLC embutido ----------
 
 val vlcVersion = "3.0.23"

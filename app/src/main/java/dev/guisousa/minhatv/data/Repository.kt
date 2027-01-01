@@ -10,6 +10,8 @@ import dev.guisousa.minhatv.core.Jogo
 import dev.guisousa.minhatv.core.OndeAssistir
 import dev.guisousa.minhatv.core.Transmissao
 import dev.guisousa.minhatv.core.FenixAddon
+import dev.guisousa.minhatv.core.FontesWeb
+import dev.guisousa.minhatv.core.TmdbCore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
@@ -204,7 +206,12 @@ object Repository {
         override fun tmdbDaSerie(id: Long) = serieTmdb[id]
         override fun filmeDoTmdb(tmdb: Long) = tmdbFilme[tmdb]
         override fun serieDoTmdb(tmdb: Long) = tmdbSerie[tmdb]
+        override fun foraDoCatalogo(titulo: FontesWeb.Titulo, nome: String?, capa: String?): String? {
+            val n = nome?.takeIf { it.isNotBlank() } ?: webDe(titulo.chave)?.let { it.seriesName ?: it.name } ?: return null
+            return webEntry(titulo, n, TmdbCore.img(capa, "w342")).url
+        }
         override fun tituloECapa(url: String): Pair<String, String?>? {
+            if (FontesWeb.ehWeb(url)) return webDe(url)?.let { (it.seriesName ?: it.name) to it.logo }
             val d = dados ?: return null
             return when {
                 url.startsWith(F) -> idOf(url, F)?.let { d.filmePorId[it]?.first }?.let { it.t to it.p }
@@ -249,7 +256,7 @@ object Repository {
         override fun recentesVod(): List<String> = readRecent("v2_recent_vod").map { it.url }
         override fun aplicarRecentes(urls: List<String>) {
             val d = dados ?: return
-            urls.asReversed().forEach { u -> entryOf(d, u)?.let { addRecent(it) } }
+            urls.asReversed().forEach { u -> (webDe(u) ?: entryOf(d, u))?.let { addRecent(it) } }
         }
         override fun ler(chave: String): String? = prefs.getString(chave, null)
         override fun gravar(chave: String, valor: String?) { prefs.edit().apply { if (valor == null) remove(chave) else putString(chave, valor) }.apply() }
@@ -752,7 +759,10 @@ object Repository {
 
     // ---------- Onde parou ----------
 
-    fun getResume(url: String): Long = prefs.getLong("resume_" + url.hashCode(), 0)
+    fun getResume(url: String): Long = prefs.getLong("resume_" + url.hashCode(), 0).let { if (it > MIN_RESUME_MS) it else 0 }
+
+    /** Está no "Continuar assistindo", mesmo sem saber o minuto (começado no site, numa fonte que não diz onde está). */
+    private fun comecado(url: String): Boolean = prefs.getLong("resume_" + url.hashCode(), 0) > 0
 
     /** Guarda a posição; faltando menos de 2 min para o fim, conta como visto. */
     fun saveResume(url: String, position: Long, duration: Long) {
@@ -868,10 +878,35 @@ object Repository {
     fun recentLive(): List<Entry> = readRecent("v2_recent_live")
 
     /** Filmes/episódios começados e não terminados. */
-    fun continueWatching(): List<Entry> = readRecent("v2_recent_vod").filter { getResume(it.url) > 0 }
+    fun continueWatching(): List<Entry> = readRecent("v2_recent_vod").filter { comecado(it.url) }
         // um card por série, do último assistido para o mais antigo, como no site e no celular
         .sortedByDescending { prefs.getLong("resume_t_" + it.url.hashCode(), 0) }
         .distinctBy { it.url.split(':').take(3).joinToString(":") }
+
+    // ---------- Títulos fora do catálogo (começados no site ou no celular) ----------
+
+    /** Os já vistos nesta abertura do app, pela chave. */
+    private val web = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+
+    private fun webDe(url: String): Entry? =
+        if (!FontesWeb.ehWeb(url)) null else web[url] ?: readRecent("v2_recent_vod").firstOrNull { it.url == url }
+
+    private fun webEntry(t: FontesWeb.Titulo, titulo: String, capa: String?): Entry = Entry(
+        name = if (t.serie) "$titulo · T${t.temporada} E${t.episodio}" else titulo,
+        url = t.chave,
+        logo = capa ?: webDe(t.chave)?.logo,
+        type = if (t.serie) ContentType.SERIES else ContentType.MOVIE,
+        seriesName = titulo.takeIf { t.serie },
+        season = t.temporada,
+        episode = t.episodio,
+    ).also { web[it.url] = it }
+
+    private val CAPA_TMDB = Regex("""image\.tmdb\.org/t/p/[^/]+(/[^/?]+)""")
+
+    /** O título do TMDB por trás de um card fora do catálogo (abre nos Detalhes do TMDB); null = é do catálogo. */
+    fun itemTmdb(e: Entry): TmdbCore.Item? = FontesWeb.tituloDe(e.url)?.let { t ->
+        TmdbCore.Item(t.tmdb, if (t.serie) "tv" else "movie", e.seriesName ?: e.name, CAPA_TMDB.find(e.logo.orEmpty())?.groupValues?.get(1), null, 0.0, null, emptyList(), "")
+    }
 
     /** Último canal assistido + a categoria dele (para trocar de canal com ▲▼). */
     suspend fun lastChannelQueue(): Pair<List<Entry>, Int>? {

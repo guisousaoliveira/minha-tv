@@ -62,7 +62,7 @@ object Nuvem {
         fun serieDoTmdb(tmdb: Long): Long?
         /** Nome e capa (endereço completo) para o site mostrar. */
         fun tituloECapa(url: String): Pair<String, String?>?
-        /** Título que não está no catálogo: a chave com que o app o guarda, ou null se este app não toca fontes da web. */
+        /** Título que não está no catálogo: a chave com que o app o guarda, ou null se este app não o mostra. */
         fun foraDoCatalogo(titulo: FontesWeb.Titulo, nome: String?, capa: String?): String? = null
         /** Onde parou: posição e duração em ms, e quando foi guardado (ms). null = não começou. */
         fun onde(url: String): Triple<Long, Long, Long>?
@@ -242,8 +242,15 @@ object Nuvem {
         val naNuvem = HashMap<String, Long>() // url -> quando mudou na nuvem
         val aplicados = ArrayList<String>() // em ordem: o mais recente primeiro
         val linhas = (json.parseToJsonElement(prog ?: "[]") as? JsonArray).orEmpty()
+        // listas (Minha lista e já assisti). Antes das linhas: o que foi marcado como visto depois de parar não volta
+        val listas = pedir(token, "GET", "user_lists?select=media_id,media_type,list_type,season,episode,created_at&user_id=eq.${q(uid)}&limit=5000")
+        val linhasListas = (json.parseToJsonElement(listas ?: "[]") as? JsonArray).orEmpty().map { it.jsonObject }
+        fun id(o: JsonObject) = "${o.str("media_type")}:${o.str("media_id")}:${o.int("season")}:${o.int("episode")}"
+        val vistoLa = linhasListas.filter { it.str("list_type") == "watched" }.groupBy(::id) { msDe(it.str("created_at")) }.mapValues { it.value.max() }
+        val titulos = HashSet<String>()
         linhas.forEach { el ->
             val o = el.jsonObject
+            titulos += "${o.str("media_type")}:${o.str("media_id")}"
             val tmdb = o.str("media_id")?.toLongOrNull() ?: return@forEach
             val url = urlOuWeb(l, o, tmdb, o.str("media_type") ?: "") ?: return@forEach
             val em = msDe(o.str("updated_at"))
@@ -253,18 +260,17 @@ object Nuvem {
             val dur = ((o.num("duration") ?: 0.0) * 1000).toLong()
             val pct = o.num("percentage") ?: 0.0
             val aqui = l.onde(url)
-            if (aqui == null || em > aqui.third + 2_000) {
-                if (pct >= 95) l.aplicarVisto(url)
-                else if (aqui == null && pct >= 88 && l.visto(url)) Unit // terminou aqui; a nuvem ficou com os créditos
-                else if (pos > 5_000 && dur > 60_000) { l.aplicarOnde(url, pos, dur, em); aplicados += url }
+            when (NuvemCore.linha(pos, dur, pct, em, vistoLa[id(o)], aqui?.third, l.visto(url))) {
+                // já estava marcado aqui e foi reaberto: aplicarVisto não mexe em quem já é visto, então a posição sai à parte
+                NuvemCore.Linha.VISTO -> { l.aplicarVisto(url); if (aqui != null) l.removerOnde(url) }
+                NuvemCore.Linha.ONDE -> { l.aplicarOnde(url, pos, dur, em); aplicados += url }
+                NuvemCore.Linha.COMECADO -> if (titulos.size <= NuvemCore.NO_SITE) { l.aplicarOnde(url, NuvemCore.SEM_MINUTO, 0, em); aplicados += url }
+                NuvemCore.Linha.NADA -> Unit
             }
         }
         if (aplicados.isNotEmpty()) l.aplicarRecentes(aplicados)
-        // listas (Minha lista e já assisti)
-        val listas = pedir(token, "GET", "user_lists?select=media_id,media_type,list_type,season,episode,created_at&user_id=eq.${q(uid)}&limit=5000")
         val favNuvem = HashSet<String>()
-        (json.parseToJsonElement(listas ?: "[]") as? JsonArray)?.forEach { el ->
-            val o = el.jsonObject
+        linhasListas.forEach { o ->
             val tmdb = o.str("media_id")?.toLongOrNull() ?: return@forEach
             val tipo = o.str("media_type") ?: return@forEach
             when (o.str("list_type")) {

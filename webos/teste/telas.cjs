@@ -144,6 +144,16 @@ const TIPO = { html: "text/html", js: "text/javascript", css: "text/css", png: "
       certo(r.v["f:2"] && !r.p["f:2"], "filme terminado no site conta como visto");
       certo(r.f.indexOf("f:3") >= 0 && conta.user_lists.some((l) => l.media_id === f3), "Minha lista juntou os dois lados");
       certo(conta.watch_progress.some((l) => +l.playback_time === 900), "onde parou daqui subiu");
+      // começado no site: sem o minuto, fora do catálogo e já marcado como visto (o site não soube do fim)
+      const [f6, f7] = [await T(6), await T(7)];
+      conta.watch_progress.push(Object.assign(wp(f6, "movie", 0, 2), { duration: 100 }), Object.assign(wp("999001", "movie", 3120, 1), { title: "Só no site", poster_path: "/p1.jpg" }), wp(f7, "movie", 3120, 4));
+      conta.user_lists.push({ id: "v1", user_id: "u-teste", media_id: f7, media_type: "movie", list_type: "watched", created_at: h(1) });
+      await U(() => window.BadWolf.Nuvem.sincronizar(true)); await U(() => window.BadWolf.Nuvem.sincronizar(true));
+      r = await U(() => ({ p: window.BadWolf.Usuario.progresso(), v: window.BadWolf.Usuario.vistos() }));
+      certo(r.p["f:7"] && r.p["f:7"].pos === 0, "começado no site sem dizer o minuto aparece aqui");
+      certo(r.p["wf:999001"] && r.p["wf:999001"].titulo === "Só no site", "fora do catálogo também");
+      certo(!r.p["f:8"] && r.v["f:8"], "marcado como visto no site não volta para o Continuar");
+      certo(+conta.watch_progress.find((l) => l.media_id === f6).duration === 100, "e o que não andou aqui não sobe");
       await page.waitForTimeout(600); await foto("continuar-da-conta");
       await aba("ajustes"); await foto("ajustes-conta"); await ir("B"); await foto("ajustes-conta-foco"); await ir("D D B"); await foto("ajustes-interruptor"); await ir("OK"); await foto("ajustes-interruptor-ligado");
       await U(() => window.BadWolf.Usuario.trocarFav("f:4")); await page.waitForTimeout(500);

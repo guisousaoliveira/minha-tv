@@ -91,7 +91,8 @@ object UserLibrary {
 
     // ---- Onde parou ----
 
-    fun posicao(key: String): Long = _state.value.progresso[key]?.pos ?: 0
+    /** 0 também para o que foi começado no site sem dizer o minuto: abre do início. */
+    fun posicao(key: String): Long = (_state.value.progresso[key]?.pos ?: 0).let { if (it > MIN_RESUME_MS) it else 0 }
     fun duracao(key: String): Long = _state.value.progresso[key]?.dur ?: 0
 
     /** Quanto já foi visto (0..1), ou null se não começou. */

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.guisousa.minhatv.core.NuvemCore
 import dev.guisousa.minhatv.core.TmdbCore
 import dev.guisousa.minhatv.core.TmdbCore.Companion.img
 import dev.guisousa.minhatv.data.ContentType
@@ -160,7 +161,7 @@ fun DetalhesFilmeDesktop(e: Entry, onOpacidadeTopo: (Float) -> Unit) {
                 slogan = d?.slogan,
                 sinopse = escolherSinopse(d, ficha?.s),
             ) {
-                val comecado = pos != null && pos.pos > 0
+                val comecado = pos != null && pos.pos > NuvemCore.MINIMO // começado no site sem dizer o minuto: abre do início
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     BotaoPrimario(if (comecado) "Continuar de ${relogio(pos!!.pos)}" else "Assistir", Lucide.Play) { nav.play(e) }
                     if (comecado) BotaoVidro("Do início", null) { UserLibrary.limparPosicao(e.url); nav.play(e) }

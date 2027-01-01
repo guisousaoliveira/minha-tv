@@ -181,7 +181,7 @@ fun HomeScreen(lib: Library, nav: Nav) {
     val header = remember { HeaderState() }
     val favorites by Repository.favorites.collectAsState()
     val recentLive = remember(lib.version) { Repository.recentLive() }
-    val cont = remember(lib.version) { Repository.continueWatching() }
+    val cont = remember(lib.version) { Repository.continueWatching().filter { Repository.itemTmdb(it) == null } } // sem o TMDB não há tela para os de fora
     val favEntries = load(lib.version, favorites) { Repository.favoriteEntries() }.orEmpty()
     val favLive = favEntries.filter { it.type == ContentType.LIVE }
     val favVod = favEntries.filter { it.type != ContentType.LIVE }

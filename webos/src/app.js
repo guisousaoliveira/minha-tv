@@ -1028,6 +1028,8 @@ const Nuvem = {
   item(k) {
     const p = k.split(":"), s = p[0] !== "f";
     if (p[0] === "c") return null;
+    if (p[0] === "wf") return { tmdb: +p[1], tipo: "movie", t: null, e: null };
+    if (p[0] === "we") return { tmdb: +p[1], tipo: "tv", t: +p[2], e: +p[3] };
     const tmdb = (s ? Cat.serieTmdb : Cat.filmeTmdb)[p[1]];
     return tmdb ? { tmdb, tipo: s ? "tv" : "movie", t: p[0] === "e" ? +p[2] : null, e: p[0] === "e" ? +p[3] : null } : null;
   },
@@ -1036,6 +1038,13 @@ const Nuvem = {
     if (!c) return null;
     if (o.media_type === "movie") return "f:" + c.id;
     return !inteira && o.season != null && o.episode != null ? "e:" + c.id + ":" + o.season + ":" + o.episode : "s:" + c.id;
+  },
+  /** Como [chave], e o que não está no catálogo vira "wf:<tmdb>" (filme) ou "we:<tmdb>:<t>:<e>". */
+  chaveOuWeb(o) {
+    const k = this.chave(o);
+    if (k || !+o.media_id) return k;
+    if (o.media_type === "movie") return "wf:" + o.media_id;
+    return o.media_type === "tv" && o.season != null && o.episode != null ? "we:" + o.media_id + ":" + o.season + ":" + o.episode : null;
   },
   ficha(k) {
     const p = k.split(":"), c = Cat.card(p[0] === "f" ? "f" : "s", +p[1]) || {}, m = /image\.tmdb\.org\/t\/p\/[^/]+(\/[^/?]+)/.exec(c.p || "");
@@ -1073,18 +1082,25 @@ const Nuvem = {
     const limpo = store("nuvem_limpo") || 0, ultima = this.ultima();
 
     // onde parou
-    const linhas = await this.pedir("GET", "watch_progress?select=media_id,media_type,season,episode,playback_time,duration,percentage,updated_at&" + this.eu() + "&order=updated_at.desc&limit=1000");
+    const linhas = await this.pedir("GET", "watch_progress?select=media_id,media_type,season,episode,playback_time,duration,percentage,title,poster_path,updated_at&" + this.eu() + "&order=updated_at.desc&limit=1000");
     const listas = await this.pedir("GET", "user_lists?select=media_id,media_type,list_type,season,episode,created_at&" + this.eu() + "&limit=5000");
-    const naNuvem = {}, prog = Usuario.progresso(), vistos = Usuario.vistos();
+    const naNuvem = {}, prog = Usuario.progresso(), vistos = Usuario.vistos(), vistoLa = {}, titulos = {};
+    listas.forEach((o) => { const k = o.list_type === "watched" && this.chaveOuWeb(o); if (k) vistoLa[k] = Math.max(vistoLa[k] || 0, Date.parse(o.created_at) || 0); });
     linhas.forEach((o) => {
-      const k = this.chave(o), em = Date.parse(o.updated_at) || 0;
+      titulos[o.media_type + o.media_id] = 1;
+      const k = this.chaveOuWeb(o), web = k && k[0] === "w", em = Date.parse(o.updated_at) || 0;
       if (!k || em <= limpo) return;
       naNuvem[k] = Math.max(em, naNuvem[k] || 0);
       const aqui = prog[k], pos = +o.playback_time || 0, dur = +o.duration || 0, pct = +o.percentage || 0;
+      // a mesma regra do NuvemCore.linha
       if (aqui && em <= aqui.em + this.FOLGA) return;
-      if (pct >= 95) { delete prog[k]; if (!vistos[k]) vistos[k] = em; }
+      if (pct >= 95 || (vistoLa[k] && vistoLa[k] >= em - this.FOLGA)) { delete prog[k]; if (!web && !vistos[k]) vistos[k] = em; }
       else if (!aqui && pct >= 88 && vistos[k]) { /* terminou aqui; a conta ficou com os créditos */ }
       else if (pos > 5 && dur > 60) prog[k] = { pos, dur, em };
+      // a fonte do site não disse o minuto: conta como começado (só os 15 que o site também mostra)
+      else if (!aqui && !vistos[k] && Object.keys(titulos).length <= 15) prog[k] = { pos: 0, dur: 0, em };
+      // fora do catálogo o card só tem o que a conta guardou
+      if (web && prog[k]) { if (o.title) prog[k].titulo = o.title; if (o.poster_path) prog[k].capa = o.poster_path; if (!prog[k].titulo) delete prog[k]; }
     });
     // listas
     const favNuvem = [];
@@ -1560,12 +1576,20 @@ function trocarLista(card) {
 function continuar(tipo) {
   const prog = Usuario.progresso(), ja = {}, out = [];
   Object.keys(prog).sort((a, b) => prog[b].em - prog[a].em).forEach((k) => {
-    const p = k.split(":"), s = p[0] === "e";
-    if ((!s && p[0] !== "f") || (tipo && (tipo === "tv") !== s)) return;
+    const p = k.split(":"), s = p[0] === "e" || p[0] === "we";
+    if ((!s && p[0] !== "f" && p[0] !== "wf") || (tipo && (tipo === "tv") !== s)) return;
+    const o = { frac: prog[k].dur ? prog[k].pos / prog[k].dur : 0, ep: s ? "T" + p[2] + " E" + p[3] : null };
+    if (p[0][0] === "w") { // começado no site e fora do catálogo: abre os Detalhes do TMDB
+      const id = p[0] + p[1];
+      if (ja[id]) return;
+      ja[id] = 1;
+      out.push(capa({ tipo: s ? "tv" : "movie", id: +p[1], titulo: prog[k].titulo, poster: prog[k].capa || null, fundo: null, nota: 0, data: null, ano: null, generos: [], sinopse: "" }, 128, o));
+      return;
+    }
     const card = Cat.card(s ? "s" : "f", +p[1]);
     if (!card || ja[card.tipo + card.id]) return;
     ja[card.tipo + card.id] = 1;
-    out.push(capa(itemDoCard(card), 128, { frac: prog[k].dur ? prog[k].pos / prog[k].dur : 0, ep: s ? "T" + p[2] + " E" + p[3] : null }));
+    out.push(capa(itemDoCard(card), 128, o));
   });
   return out.slice(0, 30);
 }

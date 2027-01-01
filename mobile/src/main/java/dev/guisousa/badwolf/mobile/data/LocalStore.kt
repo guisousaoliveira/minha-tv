@@ -71,7 +71,10 @@ object LocalStore {
 
     private const val WATCHED_KEY = "watched"
 
-    fun getResume(url: String): Long = prefs.getLong("resume_" + url.hashCode(), 0)
+    fun getResume(url: String): Long = prefs.getLong("resume_" + url.hashCode(), 0).let { if (it > MIN_RESUME_MS) it else 0 }
+
+    /** Está no "Continuar assistindo", mesmo sem saber o minuto (começado no site, numa fonte que não diz onde está). */
+    fun comecado(url: String): Boolean = prefs.getLong("resume_" + url.hashCode(), 0) > 0
 
     /** Duração conhecida (ms). 0 = não sei. */
     fun duration(url: String): Long = prefs.getLong("dur_" + url.hashCode(), 0)

@@ -778,7 +778,7 @@ object Repository {
 
     fun saveResume(url: String, position: Long, duration: Long) {
         val jaVisto = LocalStore.isWatched(url)
-        val comecado = LocalStore.getResume(url) > 0
+        val comecado = LocalStore.comecado(url)
         LocalStore.saveResume(url, position, duration)
         val parou = LocalStore.getResume(url) > 0
         if (!jaVisto && LocalStore.isWatched(url)) Nuvem.visto(url, true) // chegou perto do fim: conta como visto
@@ -793,7 +793,7 @@ object Repository {
         LocalStore.markWatched(url)
         Nuvem.visto(url, true)
         // marcou como visto no meio: sai do "Continuar assistindo", aqui e na conta
-        if (LocalStore.getResume(url) > 0) { Nuvem.terminou(url, LocalStore.duration(url)); LocalStore.clearResume(url) }
+        if (LocalStore.comecado(url)) { Nuvem.terminou(url, LocalStore.duration(url)); LocalStore.clearResume(url) }
     }
     fun unmarkWatched(url: String) { LocalStore.unmarkWatched(url); Nuvem.visto(url, false) }
     fun clearResume(url: String) = LocalStore.clearResume(url)
@@ -807,7 +807,7 @@ object Repository {
 
     /** Filmes/episódios começados e não terminados. */
     /** Um card por série (o episódio mais recente), do último assistido para o mais antigo, como no site. */
-    fun continueWatching(): List<Entry> = LocalStore.recentVod().filter { getResume(it.url) > 0 }
+    fun continueWatching(): List<Entry> = LocalStore.recentVod().filter { LocalStore.comecado(it.url) }
         .sortedByDescending { LocalStore.ondeComHora(it.url)?.third ?: 0L }.distinctBy { tituloDe(it.url) }
 
     /** "v2:e:45:1:3" -> "v2:e:45"; filme fica igual. */

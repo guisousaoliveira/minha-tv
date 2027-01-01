@@ -574,12 +574,26 @@ private fun episodioDe(e: Entry): String {
 /** Continue Assistindo igual ao do site: imagem deitada, play no meio, "x" para tirar e o episódio embaixo. */
 @Composable
 internal fun ContinuarDesktop(itens: List<Entry>, nav: Nav, titulo: String = "Continue Assistindo") {
+    val abrir = rememberAbrirTitulo(nav)
     TituloSecaoDesktop(titulo)
     CarrosselDesktop(espaco = 16.dp) {
         itemsIndexed(itens, key = { _, e -> e.url }) { _, e ->
-            CardContinuar(e, Modifier.animateItem(), onRemover = { Repository.removerDoContinuar(e) }) { nav.play(e) }
+            CardContinuar(e, Modifier.animateItem(), onRemover = { Repository.removerDoContinuar(e) }) {
+                // fora do catálogo: Detalhes do TMDB, que procura no Fenix ou abre o site
+                Repository.itemTmdb(e)?.let(abrir) ?: nav.play(e)
+            }
         }
     }
+}
+
+/** O fundo do título; o que está fora do catálogo só tem a capa em pé, então pede o fundo ao TMDB. */
+@Composable
+private fun rememberImagemDeitada(e: Entry): String? {
+    val t = Repository.itemTmdb(e) ?: return Repository.imagemDeitada(e)
+    return produceState(e.logo, e.url) {
+        val fundo = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.detalhes(t.tipo, t.id)?.fundo }.getOrNull() }
+        value = img(fundo, "w780") ?: e.logo
+    }.value
 }
 
 @Composable
@@ -596,7 +610,7 @@ private fun CardContinuar(e: Entry, modifier: Modifier, onRemover: () -> Unit, o
             .clickable(interactionSource = hover, indication = null, onClick = onClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            AsyncImage(Repository.imagemDeitada(e), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(rememberImagemDeitada(e), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to W4.Bg.copy(alpha = 0.15f), 1f to W4.Bg.copy(alpha = 0.7f))))
             Box(
                 Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape)

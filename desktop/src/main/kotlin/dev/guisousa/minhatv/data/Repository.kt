@@ -13,6 +13,7 @@ import dev.guisousa.minhatv.core.Jogo
 import dev.guisousa.minhatv.core.OndeAssistir
 import dev.guisousa.minhatv.core.Transmissao
 import dev.guisousa.minhatv.core.FenixAddon
+import dev.guisousa.minhatv.core.FontesWeb
 import dev.guisousa.minhatv.core.TmdbCore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -215,7 +216,12 @@ object Repository {
         override fun tmdbDaSerie(id: Long) = serieTmdb[id]
         override fun filmeDoTmdb(tmdb: Long) = tmdbFilme[tmdb]
         override fun serieDoTmdb(tmdb: Long) = tmdbSerie[tmdb]
+        override fun foraDoCatalogo(titulo: FontesWeb.Titulo, nome: String?, capa: String?): String? {
+            val n = nome?.takeIf { it.isNotBlank() } ?: webDe(titulo.chave)?.let { it.seriesName ?: it.name } ?: return null
+            return webEntry(titulo, n, TmdbCore.img(capa, "w500")).url
+        }
         override fun tituloECapa(url: String): Pair<String, String?>? {
+            if (FontesWeb.ehWeb(url)) return webDe(url)?.let { (it.seriesName ?: it.name) to it.logo }
             val d = dados ?: return null
             return when {
                 url.startsWith(F) -> idOf(url, F)?.let { d.filmePorId[it]?.first }?.let { it.t to it.p }
@@ -242,7 +248,7 @@ object Repository {
         }
         override fun recentesVod(): List<String> = UserLibrary.state.value.recentesVod.map { it.url }
         override fun aplicarRecentes(urls: List<String>) {
-            val novos = urls.mapNotNull { itemOf(it) as? Entry }
+            val novos = urls.mapNotNull { webDe(it) ?: itemOf(it) as? Entry }
             if (novos.isEmpty()) return
             val chaves = novos.map { it.url }.toSet()
             UserLibrary.daConta { u -> u.copy(recentesVod = (novos + u.recentesVod.filterNot { it.url in chaves }).take(40)) }
@@ -708,6 +714,31 @@ object Repository {
                 quality = listOfNotNull(f.qualidade, "Fenix", versionName(v)).joinToString(" · "),
             )
         }
+    }
+
+    // ---------- Títulos fora do catálogo (começados no site ou no celular) ----------
+
+    /** Os já vistos nesta abertura do app, pela chave. */
+    private val web = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+
+    private fun webDe(url: String): Entry? =
+        if (!FontesWeb.ehWeb(url)) null else web[url] ?: UserLibrary.state.value.recentesVod.firstOrNull { it.url == url }
+
+    private fun webEntry(t: FontesWeb.Titulo, titulo: String, capa: String?): Entry = Entry(
+        name = if (t.serie) "$titulo · T${t.temporada} E${t.episodio}" else titulo,
+        url = t.chave,
+        logo = capa ?: webDe(t.chave)?.logo,
+        type = if (t.serie) ContentType.SERIES else ContentType.MOVIE,
+        seriesName = titulo.takeIf { t.serie },
+        season = t.temporada,
+        episode = t.episodio,
+    ).also { web[it.url] = it }
+
+    private val CAPA_TMDB = Regex("""image\.tmdb\.org/t/p/[^/]+(/[^/?]+)""")
+
+    /** O título do TMDB por trás de um card fora do catálogo (abre nos Detalhes do TMDB); null = é do catálogo. */
+    fun itemTmdb(e: Entry): TmdbCore.Item? = FontesWeb.tituloDe(e.url)?.let { t ->
+        TmdbCore.Item(t.tmdb, if (t.serie) "tv" else "movie", e.seriesName ?: e.name, CAPA_TMDB.find(e.logo.orEmpty())?.groupValues?.get(1), null, 0.0, null, emptyList(), "")
     }
 
     /** Filmes/episódios começados e ainda não terminados (para a fileira Continue Assistindo). */

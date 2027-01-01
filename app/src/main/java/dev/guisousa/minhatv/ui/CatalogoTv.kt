@@ -259,7 +259,7 @@ fun CatalogoTv(lib: Library, serie: Boolean, nav: Nav) {
             val g = grade
             if (g == null) {
                 var i = 2
-                if (cont.isNotEmpty()) { val n = i++; item("continuar") { Ancorada(n) { ContinuarTv(cont, "$prefixo:cont") } } }
+                if (cont.isNotEmpty()) { val n = i++; item("continuar") { Ancorada(n) { ContinuarTv(cont, nav, "$prefixo:cont") } } }
                 run { val n = i++; item(top10.caminho) { Ancorada(n) { FileiraTmdbTv(top10, nav) } } }
                 fileiras.forEach { f -> val n = i++; item(f.caminho) { Ancorada(n) { FileiraTmdbTv(f, nav) } } }
             } else {
