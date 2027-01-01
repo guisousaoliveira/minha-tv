@@ -59,7 +59,9 @@ namespace BadWolf.Instalador
             {
                 Passo = 3,
                 Titulo = "Tudo pronto",
-                Texto = "O Bad Wolf TV está instalado e já deve ter aberto na sua TV.\n\nDe vez em quando, abra o Developer Mode na TV e aperte EXTEND: se o prazo acabar, a LG remove o app. Para atualizar, é só abrir este instalador de novo.",
+                Texto = "O Bad Wolf TV está instalado e já deve ter aberto na sua TV.\n\nDe vez em quando, abra o Developer Mode na TV e aperte EXTEND: se o prazo acabar, a LG remove o app. " + (Arquivos.AppDeDentro
+                    ? "Para atualizar, baixe este instalador de novo em w4lle-tv.vercel.app/lg."
+                    : "Para atualizar, é só abrir este instalador de novo."),
                 Botao = "Fechar",
             });
         }

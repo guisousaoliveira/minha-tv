@@ -25,7 +25,8 @@ PARTES = {
     "lg": ("TV LG", ["BadWolfTV-LG.ipk"], ["webos/"], ["webos/samsung/"]),
     "samsung": ("TV Samsung", ["BadWolfTV-Samsung.wgt", "BadWolfTV-Samsung-Instalador.cmd"], ["webos/"], []),
     "esportes": ("LG só esportes", ["BadWolfEsportes-LG.ipk"], ["webos-esportes/"], []),
-    "inst_lg": ("Instalador da LG", ["BadWolfTV-LG-Instalador.exe"], ["instalador/"] + ICONES, SO_PC),
+    # leva o app da LG dentro, então muda junto com ele
+    "inst_lg": ("Instalador da LG", ["BadWolfTV-LG-Instalador.exe"], ["instalador/", "webos/"] + ICONES, SO_PC + ["webos/samsung/"]),
     "inst_samsung": ("Instalador da Samsung", ["BadWolfTV-Samsung-Instalador.exe"], ["instalador/"] + ICONES, SO_PC + SO_LG),
 }
 # testes e textos não mudam o que a pessoa recebe

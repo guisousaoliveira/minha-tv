@@ -205,6 +205,7 @@ jobs:
       - name: Montar
         shell: pwsh
         run: |
+          if (-not (Test-Path webos\BadWolfTV-LG.ipk)) { throw 'falta o app da LG para pôr dentro do instalador' }
           instalador\montar.ps1 -Versao "1.0.${{ github.run_number }}"
           pip install -q "paramiko<4"
       - name: Testar

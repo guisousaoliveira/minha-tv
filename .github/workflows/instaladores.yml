@@ -25,7 +25,10 @@ jobs:
       - name: Montar Samsung e LG
         if: matrix.qual != 'Windows'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh release download -p BadWolfTV-LG.ipk -p BadWolfTV-Samsung.wgt -D webos
           instalador\montar.ps1 -Versao 9.9.9
           pip install -q "paramiko<4"
       # o app de teste é um programa qualquer do Windows com o nome do nosso, mais um arquivo grande para a barra andar

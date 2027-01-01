@@ -8,7 +8,7 @@ def igual(nome, tem, esperado):
     print("ok  ", nome)
 
 
-igual("só o app da LG/Samsung", p.mudou(["webos/src/app.js"]), {"lg", "samsung"})
+igual("só o app da LG/Samsung", p.mudou(["webos/src/app.js"]), {"lg", "samsung", "inst_lg"})
 igual("só a Samsung", p.mudou(["webos/samsung/config.xml"]), {"samsung"})
 igual("só o instalador da LG", p.mudou(["instalador/nucleo/FluxoLg.cs"]), {"inst_lg"})
 igual("telas dos instaladores", p.mudou(["instalador/visual/Janela.cs"]), {"inst_lg", "inst_samsung", "windows"})

@@ -53,6 +53,7 @@ namespace BadWolf.Instalador
             var parcial = destino + ".parcial";
             try
             {
+                if (Op.Tem("semrede")) throw new IOException("teste");
                 using (var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
                 {
                     r.EnsureSuccessStatusCode();
@@ -82,7 +83,11 @@ namespace BadWolf.Instalador
             }
             catch (Exception e) when (!(e is Aviso))
             {
-                throw new Aviso("Não deu para baixar. Confira a internet deste computador e tente de novo.");
+                Registro.Escrever("baixar " + url + ": " + e);
+                // o Windows 7 e o 8 não têm a criptografia que o GitHub exige: com internet boa, falha igual
+                throw new Aviso(Environment.OSVersion.Version.Major < 10
+                    ? "Este Windows é antigo e não conseguiu baixar. Confira a internet ou use um computador com Windows 10 ou 11."
+                    : "Não deu para baixar. Confira a internet deste computador e tente de novo.");
             }
             if (sha256 != null)
                 using (var h = SHA256.Create())
@@ -93,13 +98,26 @@ namespace BadWolf.Instalador
             File.Move(parcial, destino);
         }
 
-        /// <summary>O app da TV: o que estiver ao lado do instalador ou, normalmente, o mais novo publicado.</summary>
+        /// <summary>Verdadeiro quando não deu para baixar e foi o app que veio dentro do instalador.</summary>
+        public static bool AppDeDentro;
+
+        /// <summary>O app da TV: o que estiver ao lado do instalador ou, normalmente, o mais novo publicado. Sem conseguir baixar, o que veio dentro.</summary>
         public static async Task<string> AppDaTv(ITela tela, int passo, string nome)
         {
             var aoLado = Op.Valor("app") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, nome);
             if (File.Exists(aoLado)) return aoLado;
             var destino = Path.Combine(Pasta, nome);
-            await Baixar(tela, passo, "Baixando o Bad Wolf TV", Release + nome, destino);
+            try { await Baixar(tela, passo, "Baixando o Bad Wolf TV", Release + nome, destino); AppDeDentro = false; }
+            catch (Aviso)
+            {
+                using (var de = typeof(Arquivos).Assembly.GetManifestResourceStream("app-da-tv"))
+                {
+                    if (de == null) throw;
+                    using (var para = File.Create(destino)) de.CopyTo(para);
+                }
+                AppDeDentro = true;
+                Registro.Escrever("usando o app de dentro do instalador");
+            }
             return destino;
         }
 

@@ -41,6 +41,8 @@
     <EmbeddedResource Include="..\desktop\src\main\resources\logo_lobo_vazado.png" LogicalName="lobo.png" />
     <EmbeddedResource Include="..\desktop\src\main\resources\icone.ico" LogicalName="icone.ico" />
     <EmbeddedResource Include="$(Setup)" LogicalName="setup.exe" Condition="'$(Setup)' != ''" />
+    <!-- reserva para quando o PC não consegue baixar (Windows 7): o app da LG, 300 KB -->
+    <EmbeddedResource Include="..\webos\BadWolfTV-LG.ipk" LogicalName="app-da-tv" Condition="'$(Alvo)' == 'LG' And Exists('..\webos\BadWolfTV-LG.ipk')" />
   </ItemGroup>
   <!-- As bibliotecas vão dentro do .exe (App.cs as entrega ao Windows quando ele pede). -->
   <Target Name="BibliotecasDentroDoExe" AfterTargets="ResolveAssemblyReferences">

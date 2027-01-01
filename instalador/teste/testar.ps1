@@ -66,6 +66,8 @@ if ($Quais -contains 'LG') {
   Conferir 'achou a TV, instalou e abriu' ($r.codigo -eq 0 -and $l -match 'INSTALADO' -and $l -match 'ABERTO')
   $r = Rodar $exe 'lg-de-novo' $com                            # segunda vez: não pode pedir a senha outra vez
   Conferir 'atualizar não pede a senha de novo' ($r.codigo -eq 0 -and $r.texto -notmatch 'Senha da TV')
+  $r = Rodar $exe 'lg-sem-baixar' @("/pasta=$tmp\lg3", '/responder=A1b2C3', "/ip=$meuIp", '/semrede')   # Windows 7 não baixa do GitHub
+  Conferir 'sem conseguir baixar: usa o app que veio dentro' ($r.codigo -eq 0 -and $r.texto -match 'app de dentro' -and $r.texto -match 'Tudo pronto')
   $r = Rodar $exe 'lg-senha-errada' @("/pasta=$tmp\lg2", '/responder=errada', '/paradas=2', "/ip=$meuIp", "/app=$app")
   Stop-Process $tv.p.Id
   Conferir 'senha errada: avisa' ($r.codigo -eq 3 -and $r.texto -match 'não confere')
