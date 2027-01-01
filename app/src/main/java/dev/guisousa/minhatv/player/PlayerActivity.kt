@@ -1019,6 +1019,13 @@ class PlayerActivity : ComponentActivity() {
         if (wasPaused && controls.panelVisible) exo.playWhenReady = false
     }
 
+    /** Escolheu na mão uma fonte da outra versão (Dublado/Legendado): os próximos episódios seguem nela. */
+    private fun chooseSource(i: Int) {
+        val v = sources[i].version
+        if (!isLive && v != null && v != Repository.versionFor(current)) Repository.setVersionFor(current, v)
+        switchSource(i)
+    }
+
     private fun versionPanel() {
         // As listas só marcam o legendado: fonte sem marca conta como dublada
         fun ver(e: Entry) = Repository.versionOrDub(e)
@@ -1188,7 +1195,7 @@ class PlayerActivity : ComponentActivity() {
             PlayerControls.Choice(label, detail, selected = i == sourceIndex)
         }
         controls.showPanel(if (sources.size > 1) "Trocar fonte" else "Fonte", labels) { i ->
-            if (i != sourceIndex) { switchSource(i); updateButtons() }
+            if (i != sourceIndex) { chooseSource(i); updateButtons() }
         }
     }
 

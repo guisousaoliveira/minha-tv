@@ -1,5 +1,6 @@
 package dev.guisousa.minhatv.data
 
+import dev.guisousa.minhatv.core.SourceHealthCore
 import dev.guisousa.minhatv.core.CanalDoJogo
 import dev.guisousa.minhatv.core.CatalogoBase
 import dev.guisousa.minhatv.core.Emissora
@@ -563,7 +564,8 @@ object Repository {
         val fx = extra.map { x -> fonteEntry(e, Fonte(x.url, listOfNotNull(x.qualidade, "Fenix").joinToString(" ")), if (x.legendado) LEG else DUB) }
         val dub = SourceHealth.order(v.dub.map { fonteEntry(e, it, DUB) }) { it.url } + fx.filter { it.version == DUB }
         val leg = SourceHealth.order(v.leg.map { fonteEntry(e, it, LEG) }) { it.url } + fx.filter { it.version == LEG }
-        return if (versionFor(e) == LEG) leg + dub else dub + leg
+        val lista = if (versionFor(e) == LEG) leg + dub else dub + leg
+        return SourceHealth.orderFor(SourceHealthCore.chaveDe(e.url), lista, { it.url }) { it.version }
     }
 
     /**
@@ -599,7 +601,7 @@ object Repository {
         return when {
             e.url.startsWith(C) -> {
                 val c = idOf(e.url, C)?.let { d?.canalPorId?.get(it) } ?: return emptyList()
-                SourceHealth.order(c.f.map { fonteEntry(e, it, null) }) { it.url }
+                SourceHealth.orderFor(SourceHealthCore.chaveDe(e.url), SourceHealth.order(c.f.map { fonteEntry(e, it, null) }) { it.url }, { it.url }) { null }
             }
             e.url.startsWith(F) -> coroutineScope {
                 val fx = fenixAsync(e)
@@ -899,8 +901,11 @@ object Repository {
     private fun titleKey(e: Entry) = "ver_" + (if (e.type == ContentType.SERIES) e.seriesName ?: e.name else e.name).hashCode()
 
     /** Versão escolhida para este título (botão "Versão"), ou a preferida do app. */
-    fun versionFor(e: Entry): String = prefs.getString(titleKey(e), null) ?: preferredVersion
-    fun setVersionFor(e: Entry, v: String) { prefs.edit().putString(titleKey(e), v).apply() }
+    fun versionFor(e: Entry): String = SourceHealth.versaoEscolhida(SourceHealthCore.chaveDe(e.url)) ?: prefs.getString(titleKey(e), null) ?: preferredVersion
+    fun setVersionFor(e: Entry, v: String) {
+        prefs.edit().putString(titleKey(e), v).apply()
+        SourceHealthCore.chaveDe(e.url)?.let { SourceHealth.lembrarVersao(it, v) }
+    }
 
     /** Versão de uma fonte (o catálogo diz). null = não diz. */
     fun versionOf(e: Entry): String? = e.version

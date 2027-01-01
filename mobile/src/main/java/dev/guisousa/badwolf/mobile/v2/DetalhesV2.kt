@@ -380,7 +380,7 @@ internal fun rememberAssistirWeb(): (Entry) -> Unit {
 }
 
 @Composable
-private fun rememberAbrirWeb(): (FontesWeb.Titulo, Entry, FontesWeb.Fonte?) -> Unit {
+internal fun rememberAbrirWeb(): (FontesWeb.Titulo, Entry, FontesWeb.Fonte?) -> Unit {
     val context = LocalContext.current
     var espera by remember { mutableStateOf<(() -> Unit)?>(null) }
     espera?.let { continuar ->
@@ -492,7 +492,7 @@ private fun FontesDaWeb(titulo: FontesWeb.Titulo?, entrada: Entry) {
     Spacer(Modifier.height(10.dp))
     BotaoVidro("Fontes da web", Lucide.MonitorPlay, Modifier.widthIn(max = 340.dp).fillMaxWidth()) { aberto = true }
     if (aberto) FolhaDeFontes(
-        atual = WebPlayerActivity.ultimaFonte(),
+        atual = WebPlayerActivity.ultimaFonte(titulo),
         testadas = WebPlayerActivity.testadas(titulo),
         serie = titulo.serie,
         onFechar = { aberto = false },

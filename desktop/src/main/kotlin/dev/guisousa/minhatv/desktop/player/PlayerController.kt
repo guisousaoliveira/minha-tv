@@ -221,6 +221,13 @@ class PlayerController(
         nextEpisode = if (i >= 0) eps.getOrNull(i + 1) else null
     }
 
+    /** Escolheu a fonte na mão. Se é da outra versão (Dublado/Legendado), os próximos episódios seguem nela. */
+    fun escolherFonte(i: Int) {
+        val e = item; val v = sources.getOrNull(i)?.version
+        if (e != null && !live && v != null && v != Repository.versionFor(e)) Repository.setVersionFor(e, v)
+        playSource(i)
+    }
+
     /** Troca para a fonte [i] (botão "Fonte" ou porque a anterior falhou). */
     fun playSource(i: Int, startMs: Long = if (live) 0 else time) {
         val src = sources.getOrNull(i) ?: run { giveUp(); return }

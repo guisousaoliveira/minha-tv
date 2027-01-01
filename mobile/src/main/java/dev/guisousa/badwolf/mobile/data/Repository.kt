@@ -2,6 +2,7 @@
 // Adaptado: o que é do usuário foi para LocalStore.kt; sem limpeza de versões antigas.
 package dev.guisousa.badwolf.mobile.data
 
+import dev.guisousa.minhatv.core.SourceHealthCore
 import dev.guisousa.minhatv.core.CanalDoJogo
 import dev.guisousa.minhatv.core.CatalogoBase
 import dev.guisousa.minhatv.core.Emissora
@@ -498,7 +499,8 @@ object Repository {
         val fx = extra.map { x -> fonteEntry(e, Fonte(x.url, listOfNotNull(x.qualidade, "Fenix").joinToString(" ")), if (x.legendado) LEG else DUB) }
         val dub = SourceHealth.order(v.dub.map { fonteEntry(e, it, DUB) }) { it.url } + fx.filter { it.version == DUB }
         val leg = SourceHealth.order(v.leg.map { fonteEntry(e, it, LEG) }) { it.url } + fx.filter { it.version == LEG }
-        return if (versionFor(e) == LEG) leg + dub else dub + leg
+        val lista = if (versionFor(e) == LEG) leg + dub else dub + leg
+        return SourceHealth.orderFor(SourceHealthCore.chaveDe(e.url), lista, { it.url }) { it.version }
     }
 
     /**
@@ -534,7 +536,7 @@ object Repository {
         return when {
             e.url.startsWith(C) -> {
                 val c = idOf(e.url, C)?.let { d?.canalPorId?.get(it) } ?: return emptyList()
-                SourceHealth.order(c.f.map { fonteEntry(e, it, null) }) { it.url }
+                SourceHealth.orderFor(SourceHealthCore.chaveDe(e.url), SourceHealth.order(c.f.map { fonteEntry(e, it, null) }) { it.url }, { it.url }) { null }
             }
             e.url.startsWith(F) -> coroutineScope {
                 val fx = fenixAsync(e)
@@ -742,6 +744,32 @@ object Repository {
         episode = t.episodio,
     ).also { web[it.url] = it }
 
+    // ---------- Última fonte da web ----------
+
+    /** A mesma chave do W4LLE TV: com a conta, o site e o celular abrem o título na mesma fonte. */
+    private fun chaveWeb(t: FontesWeb.Titulo) = "web:${if (t.serie) "tv" else "movie"}:${t.tmdb}"
+    /** Título do catálogo que aqui foi visto pela web. Não vai para a conta: a TV não abre essas fontes. */
+    private fun chaveParouWeb(e: Entry) = SourceHealthCore.chaveDe(e.url)?.let { "aqui:$it" }
+
+    fun fonteWebDe(t: FontesWeb.Titulo): String? = SourceHealth.ultima(chaveWeb(t))?.valor?.takeIf { id -> FontesWeb.todas.any { it.id == id } }
+
+    fun lembrarFonteWeb(t: FontesWeb.Titulo, e: Entry?, fonte: FontesWeb.Fonte) {
+        SourceHealth.lembrar(chaveWeb(t), fonte.id)
+        e?.let { chaveParouWeb(it) }?.let { SourceHealth.lembrar(it, fonte.id) }
+    }
+
+    /** A pessoa parou este título do catálogo numa fonte da web, e não numa do app: continua por lá. */
+    fun parouNaWeb(e: Entry): Pair<FontesWeb.Titulo, FontesWeb.Fonte>? {
+        val web = chaveParouWeb(e)?.let { SourceHealth.ultima(it) } ?: return null
+        val direta = SourceHealth.ultima(SourceHealthCore.chaveDe(e.url) ?: return null)
+        if (direta != null && direta.em > web.em) return null
+        val (tipo, tmdb) = tmdbDoPlayer(e) ?: return null
+        val p = e.url.split(':')
+        val t = if (tipo == "movie") FontesWeb.Titulo(tmdb)
+        else FontesWeb.Titulo(tmdb, p.getOrNull(3)?.toIntOrNull() ?: return null, p.getOrNull(4)?.toIntOrNull() ?: return null)
+        return t to FontesWeb.porId(web.valor)
+    }
+
     /** O último episódio aberto de uma série fora do catálogo. */
     fun ultimoWeb(tmdb: Long): Entry? {
         val serie = FontesWeb.Titulo(tmdb, 0, 0).chave.removeSuffix("0:0")
@@ -831,8 +859,11 @@ object Repository {
         get() = LocalStore.preferredVersion
         set(v) { LocalStore.preferredVersion = v }
 
-    fun versionFor(e: Entry): String = LocalStore.versionFor(e)
-    fun setVersionFor(e: Entry, v: String) = LocalStore.setVersionFor(e, v)
+    fun versionFor(e: Entry): String = SourceHealth.versaoEscolhida(SourceHealthCore.chaveDe(e.url)) ?: LocalStore.versionFor(e)
+    fun setVersionFor(e: Entry, v: String) {
+        LocalStore.setVersionFor(e, v)
+        SourceHealthCore.chaveDe(e.url)?.let { SourceHealth.lembrarVersao(it, v) }
+    }
 
     /** Versão de uma fonte (o catálogo diz). null = não diz. */
     fun versionOf(e: Entry): String? = e.version

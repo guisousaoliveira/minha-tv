@@ -27,6 +27,16 @@ object SourceHealth {
     fun markFailed(url: String) = core.markFailed(url)
     fun markTsOnly(url: String) = core.markTsOnly(url)
     fun tsOnly(url: String): Boolean = core.tsOnly(url)
-    fun clear() { synchronized(map) { map.clear(); store.save(emptyMap()) } }
+    fun clear() { synchronized(map) { map.clear(); store.save(emptyMap()) }; core.esquecerTudo() }
     fun <T> order(list: List<T>, url: (T) -> String): List<T> = core.order(list, url)
+
+    /** A última fonte que tocou no título ou canal [chave] primeiro ([SourceHealthCore.orderFor]). */
+    fun <T> orderFor(chave: String?, list: List<T>, url: (T) -> String, versao: (T) -> String?): List<T> = core.orderFor(chave, list, url, versao)
+    fun ultima(chave: String) = core.ultima(chave)
+    fun ultimas() = core.ultimas()
+    fun lembrar(chave: String, valor: String, em: Long = System.currentTimeMillis(), avisar: Boolean = true) = core.lembrar(chave, valor, em, avisar)
+    fun lembrarVersao(chave: String, versao: String) = core.lembrarVersao(chave, versao)
+    fun versaoEscolhida(chave: String?) = core.versaoEscolhida(chave)
+    fun esquecerTitulos() = core.esquecerTitulos()
+    fun aoLembrar(f: (SourceHealthCore.Ultima) -> Unit) { core.aoLembrar = f }
 }

@@ -482,6 +482,7 @@ private fun episodioDe(e: Entry): String {
 internal fun ContinuarAssistindo(itens: List<Entry>, titulo: String = "Continue Assistindo") {
     val context = LocalContext.current
     val assistirWeb = rememberAssistirWeb()
+    val abrirWeb = rememberAbrirWeb()
     TituloSecao(titulo)
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(itens, key = { _, e -> e.url }) { i, e ->
@@ -490,7 +491,9 @@ internal fun ContinuarAssistindo(itens: List<Entry>, titulo: String = "Continue 
                     .border(1.dp, Color.White.copy(alpha = 0.08f), W4.RadiusMd)
                     .clickable {
                         // o que não está no catálogo toca por outra tela, e fica fora da fila do player
+                        val parou = Repository.parouNaWeb(e)
                         if (FontesWeb.ehWeb(e.url)) assistirWeb(e)
+                        else if (parou != null) abrirWeb(parou.first, e, parou.second)
                         else PlaybackQueue.start(context, itens.filterNot { FontesWeb.ehWeb(it.url) }, itens.take(i).count { !FontesWeb.ehWeb(it.url) })
                     },
             ) {

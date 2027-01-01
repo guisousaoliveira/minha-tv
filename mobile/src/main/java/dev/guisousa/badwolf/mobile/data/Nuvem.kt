@@ -2,6 +2,7 @@ package dev.guisousa.badwolf.mobile.data
 
 import dev.guisousa.minhatv.core.FontesWeb
 import dev.guisousa.minhatv.core.NuvemCore
+import dev.guisousa.minhatv.core.SourceHealthCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +32,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Sincroniza com a conta W4LLE (o mesmo Supabase do site): onde parou, Minha lista e "já assisti".
@@ -96,6 +98,7 @@ object Nuvem {
 
     fun ligar(l: Local) {
         local = l
+        SourceHealth.aoLembrar(::fonteMudou)
         _ultima.value = l.ler("nuvem_ultima")?.toLongOrNull() ?: 0L
     }
 
@@ -149,10 +152,10 @@ object Nuvem {
 
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun pedir(token: String, metodo: String, caminho: String, corpo: String? = null): String? {
+    private fun pedir(token: String, metodo: String, caminho: String, corpo: String? = null, prefer: String = "return=minimal"): String? {
         val b = Request.Builder().url(Conta.SUPABASE_URL + "/rest/v1/" + caminho)
             .header("apikey", Conta.ANON_KEY).header("Authorization", "Bearer $token")
-            .header("Prefer", "return=minimal")
+            .header("Prefer", prefer)
         val body = corpo?.toRequestBody("application/json".toMediaType())
         when (metodo) {
             "GET" -> b.get()
@@ -292,6 +295,8 @@ object Nuvem {
             }
         }
         gravarConhecidos(l, novos)
+        // a conta pode ainda não ter onde guardar as fontes: o resto da sincronização vale do mesmo jeito
+        runCatching { sincronizarFontes(token, uid, limpoEm) }.onFailure { log("fontes só neste aparelho: ${it.message}") }
         if (primeira) l.gravar("nuvem_uid", uid)
         return true
     }
@@ -302,6 +307,64 @@ object Nuvem {
 
     private fun gravarConhecidos(l: Local, m: Map<String, Long>) =
         l.gravar("nuvem_prog", m.entries.joinToString("\n") { "${it.key}|${it.value}" })
+
+    // ---------- Última fonte de cada título e canal ----------
+
+    /** O que já está na conta (chave -> fonte): só sobe o que mudou, e não a cada vez que o vídeo toca. */
+    private val fontesNaNuvem = ConcurrentHashMap<String, String>()
+    private val fontesPendentes = ConcurrentHashMap<String, SourceHealthCore.Ultima>()
+    private val envioMarcado = AtomicBoolean(false)
+
+    /** "v2:" é fonte do catálogo; "web:" é player de outro site, com a mesma chave que o W4LLE TV usa. O resto é só daqui. */
+    private fun vaiParaConta(chave: String) = chave.startsWith("v2:") || chave.startsWith("web:")
+
+    private fun sincronizarFontes(token: String, uid: String, limpoEm: Long) {
+        val r = pedir(token, "GET", "user_sources?select=chave,fonte,updated_at&user_id=eq.${q(uid)}&order=updated_at.desc&limit=1000")
+        val la = HashMap<String, Long>()
+        (json.parseToJsonElement(r ?: "[]") as? JsonArray)?.forEach { el ->
+            val o = el.jsonObject
+            val chave = o.str("chave")?.takeIf { vaiParaConta(it) && it.length <= 100 } ?: return@forEach
+            val fonte = o.str("fonte")?.takeIf { it.length <= 100 } ?: return@forEach
+            val em = msDe(o.str("updated_at"))
+            if (em <= limpoEm && !chave.startsWith("v2:c:")) return@forEach
+            la[chave] = em
+            fontesNaNuvem[chave] = fonte
+            val aqui = SourceHealth.ultima(chave)
+            if (aqui == null || (aqui.valor != fonte && em > aqui.em)) SourceHealth.lembrar(chave, fonte, em, avisar = false)
+        }
+        subirFontes(token, uid, SourceHealth.ultimas().filter { u ->
+            vaiParaConta(u.chave) && fontesNaNuvem[u.chave] != u.valor && u.em > (la[u.chave] ?: 0L)
+        })
+    }
+
+    private fun subirFontes(token: String, uid: String, fontes: List<SourceHealthCore.Ultima>) {
+        fontes.chunked(200).forEach { parte ->
+            val corpo = JsonArray(parte.map { u ->
+                buildJsonObject { put("user_id", uid); put("chave", u.chave); put("fonte", u.valor); put("updated_at", agoraIso(u.em)) }
+            })
+            pedir(token, "POST", "user_sources?on_conflict=user_id,chave", corpo.toString(), "resolution=merge-duplicates,return=minimal")
+            parte.forEach { fontesNaNuvem[it.chave] = it.valor }
+        }
+    }
+
+    /** Tocou por outra fonte: sobe em 10 s, junto com as outras que mudarem até lá (zapear troca várias). */
+    private fun fonteMudou(u: SourceHealthCore.Ultima) {
+        if (!Conta.conectado || !vaiParaConta(u.chave) || fontesNaNuvem[u.chave] == u.valor) return
+        fontesPendentes[u.chave] = u
+        if (!envioMarcado.compareAndSet(false, true)) return
+        scope.launch {
+            delay(10_000)
+            envioMarcado.set(false)
+            val lista = fontesPendentes.values.toList()
+            lista.forEach { fontesPendentes.remove(it.chave, it) }
+            runCatching {
+                lock.withLock {
+                    val (token, uid) = cabecalhos() ?: return@withLock
+                    subirFontes(token, uid, lista)
+                }
+            }.onFailure { log("fonte não subiu: ${it.message}") } // vai na próxima sincronização
+        }
+    }
 
     // ---------- Subir ----------
 
@@ -367,6 +430,9 @@ object Nuvem {
         val em = System.currentTimeMillis().toString()
         l.gravar("nuvem_limpo", em)
         l.gravar("nuvem_prog", null)
+        SourceHealth.esquecerTitulos()
+        fontesPendentes.clear()
+        fontesNaNuvem.clear()
         if (!Conta.conectado) return
         l.gravar("nuvem_limpar", em)
         scope.launch {
@@ -387,6 +453,9 @@ object Nuvem {
             val ate = q(agoraIso(em))
             pedir(token, "DELETE", "watch_progress?user_id=eq.${q(uid)}&updated_at=lte.$ate")
             pedir(token, "DELETE", "user_lists?user_id=eq.${q(uid)}&list_type=eq.watched&created_at=lte.$ate")
+            runCatching {
+                for (tipo in listOf("v2:f:", "v2:e:", "web:")) pedir(token, "DELETE", "user_sources?user_id=eq.${q(uid)}&chave=like.${q("$tipo*")}&updated_at=lte.$ate")
+            }
             l.gravar("nuvem_limpar", null)
         }
         val fila = l.ler("nuvem_remover").orEmpty().lines().filter { it.isNotBlank() }
@@ -489,6 +558,7 @@ object Nuvem {
         l.gravar("nuvem_uid", null); l.gravar("nuvem_favs", null); l.gravar("nuvem_ultima", null)
         l.gravar("nuvem_prog", null); l.gravar("nuvem_remover", null); l.gravar("nuvem_limpo", null)
         l.gravar("nuvem_limpar", null)
+        fontesNaNuvem.clear()
         _ultima.value = 0
     }
 

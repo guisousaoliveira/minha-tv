@@ -71,6 +71,7 @@ class WebPlayerActivity : ComponentActivity() {
     private var retomarMs = 0L
     private var ultimo: FontesWeb.Tempo? = null
     private var tocadoSeg = 0.0
+    private var lembrada: String? = null // a fonte que já ficou guardada como a última deste título
     private var guardadoMs = 0L
     private var escolhendo by mutableStateOf(false) // a folha de fontes está aberta
     private val esconder = Runnable { barra.visibility = View.GONE }
@@ -78,12 +79,12 @@ class WebPlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        fonte = FontesWeb.porId(savedInstanceState?.getString(FONTE) ?: intent.getStringExtra(FONTE) ?: LocalStore.lerTexto(FONTE_USADA))
         titulo = FontesWeb.Titulo(
             intent.getLongExtra(TMDB, 0),
             intent.getIntExtra(TEMPORADA, -1).takeIf { it >= 0 },
             intent.getIntExtra(EPISODIO, -1).takeIf { it >= 0 },
         )
+        fonte = FontesWeb.porId(savedInstanceState?.getString(FONTE) ?: intent.getStringExtra(FONTE) ?: ultimaFonte(titulo))
         entrada = intent.getStringExtra(ENTRADA)?.let { runCatching { json.decodeFromString(Entry.serializer(), it) }.getOrNull() }
         retomarMs = entrada?.let { Repository.getResume(it.url) } ?: 0L
         raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -197,7 +198,13 @@ class WebPlayerActivity : ComponentActivity() {
         val andou = t.posicao - (ultimo?.posicao ?: t.posicao)
         if (andou > 0 && andou < 20) tocadoSeg += andou
         // tocou de verdade: não é uma das que "já foram testadas" sem sucesso
-        if (tocadoSeg > 60) testadas[titulo.chave] = testadas(titulo) - fonte.id
+        if (tocadoSeg > 60) {
+            testadas[titulo.chave] = testadas(titulo) - fonte.id
+            if (lembrada != fonte.id) {
+                lembrada = fonte.id
+                Repository.lembrarFonteWeb(titulo, entrada, fonte)
+            }
+        }
         ultimo = t
         // A cada 10 s basta. O pulo na barra do player também cai aqui.
         if (abs(t.posicao * 1000 - guardadoMs) >= 10_000) guardar()
@@ -368,11 +375,13 @@ class WebPlayerActivity : ComponentActivity() {
         /** As fontes já abertas neste título que não chegaram a tocar. */
         fun testadas(titulo: FontesWeb.Titulo): Set<String> = testadas[titulo.chave].orEmpty()
 
-        fun ultimaFonte(): String? = LocalStore.lerTexto(FONTE_USADA)
+        /** A última que tocou este título; sem ela, a última escolhida em qualquer um. */
+        fun ultimaFonte(titulo: FontesWeb.Titulo): String? =
+            Repository.fonteWebDe(titulo) ?: LocalStore.lerTexto(FONTE_USADA)
 
         /**
          * [entrada] é o título como o app o guarda (do catálogo ou de [Repository.webEntry]): é nela que fica o minuto.
-         * Sem [fonte], abre a última escolhida.
+         * Sem [fonte], abre a [ultimaFonte].
          */
         fun abrir(context: Context, titulo: FontesWeb.Titulo, entrada: Entry, fonte: FontesWeb.Fonte? = null) {
             if (fonte != null) LocalStore.gravarTexto(FONTE_USADA, fonte.id)

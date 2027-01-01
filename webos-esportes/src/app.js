@@ -101,6 +101,58 @@ const Saude = {
   },
 };
 
+/**
+ * A última fonte que tocou em cada título e canal: da próxima vez o player começa por ela. Mesma regra, mesmas chaves e
+ * mesmo resumo do SourceHealthCore (:core), para a conta servir aos dois.
+ * chave -> [valor, quando, 1 se veio do Fenix]; valor: "resumo do link|resumo do servidor|versão dela|versão escolhida".
+ */
+const Ultimas = {
+  _m: null,
+  VALE: 180 * 24 * 3600 * 1000,
+  tudo() {
+    if (this._m) return this._m;
+    const raw = store("fontes_lembradas") || {}, corte = Date.now() - this.VALE;
+    this._m = {};
+    Object.keys(raw).filter((k) => raw[k][1] >= corte).sort((a, b) => raw[b][1] - raw[a][1]).slice(0, 500).forEach((k) => { this._m[k] = raw[k]; });
+    return this._m;
+  },
+  /** "f:34" -> "v2:f:34"; "e:5:1:2" -> "v2:e:5" (a série toda); "c:12" -> "v2:c:12". */
+  chave(k) { const p = String(k || "").split(":"); return p[1] ? "v2:" + (p[0] === "s" ? "e" : p[0]) + ":" + p[1] : null; },
+  /** FNV-1a: o endereço tem a senha da lista, e na conta só vai este resumo. */
+  resumo(s) {
+    let x = 0x811c9dc5 | 0;
+    for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 0x01000193);
+    return (x >>> 0).toString(16);
+  },
+  parte(f) { const host = Saude.host(f.u); return [this.resumo(f.u), host ? this.resumo(host) : "", f.v || ""]; },
+  de(chave) { return (chave && this.tudo()[chave]) || null; },
+  versao(chave) { const u = this.de(chave); return (u && u[0].split("|")[3]) || null; },
+  lembrar(chave, valor, em, fenix, calado) {
+    const m = this.tudo(), a = m[chave];
+    if (!chave || (a && (a[1] > em || (a[0] === valor && em - a[1] < 60000)))) return;
+    m[chave] = [valor, em, fenix ? 1 : 0];
+    store("fontes_lembradas", m);
+    if (!calado && this.aoLembrar) this.aoLembrar(chave, valor, em);
+  },
+  tocou(chave, f) { if (chave && f) this.lembrar(chave, this.parte(f).join("|") + "|" + (this.versao(chave) || ""), Date.now(), f.x); },
+  /** Escolheu Dublado ou Legendado: vale mais que a fonte em que tinha parado. */
+  lembrarVersao(chave, v) { if (chave) this.lembrar(chave, "|||" + v, Date.now()); },
+  esquecerTitulos() {
+    const m = this.tudo();
+    Object.keys(m).forEach((k) => { if (k.indexOf("v2:c:") !== 0) delete m[k]; });
+    store("fontes_lembradas", m);
+  },
+  /** A última que tocou na frente. Sem o mesmo link vale o mesmo servidor, na versão que ia tocar; se falhou há pouco, não. */
+  ordenar(chave, fontes) {
+    const u = this.de(chave), p = u && u[0].split("|");
+    if (!p || p.length !== 4 || !fontes.length) return fontes;
+    const now = Date.now(), boa = (f) => Saude.nota(f.u, now) < 3, ver = fontes[0].v || "";
+    const f = fontes.filter((x) => this.parte(x)[0] === p[0] && boa(x))[0] ||
+      fontes.filter((x) => { const y = this.parte(x); return p[1] && y[1] === p[1] && y[2] === ver && !x.h && boa(x); })[0];
+    return f ? [f].concat(fontes.filter((x) => x !== f)) : fontes;
+  },
+};
+
 const pad2 = (n) => (n < 10 ? "0" : "") + n;
 function hora(ms) { const d = new Date(ms); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
 function relogio(seg) {
@@ -1556,7 +1608,7 @@ const Player = {
     const v = this.video;
     const marcou = () => {
       const t = this.tentativas && this.tentativas[this.tentIdx];
-      if (t && t.orig) Saude.marcarOk(t.orig);
+      if (t && t.orig) { Saude.marcarOk(t.orig); Ultimas.tocou(this.chaveFonte(), t.f); }
     };
     v.addEventListener("playing", () => { this.tocouUmaVez = true; this.jaTocou = true; this.reconexoes = 0; this.carregando(false); this.ultimoTempo = -1; marcou(); });
     // "esperando dados" vem a cada oscilação: só mostra o carregando se o vídeo ficar parado mais de 1,5 s
@@ -1580,10 +1632,12 @@ const Player = {
   },
 
   // ---------- fontes ----------
+  /** A chave com que a última fonte do que está tocando fica guardada. */
+  chaveFonte() { return this.canalAtual ? "v2:c:" + this.canalAtual.id : Ultimas.chave(this.item && this.item.chave); },
   /** Tentativas de um canal/vídeo: ordenadas por saúde (localStorage) ANTES de cortar em 8; no ao vivo, também a versão .m3u8. */
   montarTentativas(fontes, aoVivo) {
     const base = fontes.filter((f) => !f.h).concat(fontes.filter((f) => f.h));
-    const ordem = Saude.ordenar(base).slice(0, 8);
+    const ordem = Ultimas.ordenar(this.chaveFonte(), Saude.ordenar(base)).slice(0, 8);
     const temJs = !!(window.Hls && window.Hls.isSupported());
     const out = [];
     ordem.forEach((f) => {
@@ -1592,9 +1646,9 @@ const Player = {
       // 1) HLS pelo hls.js, com a lista sempre pedida no link original (o endereço redirecionado vence em
       //    segundos). Lista que chega de outra máquina do servidor fora de sincronia recomeça do zero (ver
       //    carregarUrl). Na LG o .ts direto no player da TV piscava a cada 8-15 s; por isso o HLS vem antes.
-      if (m3u8 && temJs) out.push({ url: m3u8, orig: f.u, q: f.q, js: true, tipo: "HLS" });
+      if (m3u8 && temJs) out.push({ url: m3u8, orig: f.u, q: f.q, f, js: true, tipo: "HLS" });
       // 2) reserva: o link do jeito que veio, no player da TV
-      if (!ehM3u8 || !temJs) out.push({ url: f.u, orig: f.u, q: f.q, tipo: ehM3u8 ? "HLS (TV)" : aoVivo ? "TS" : "" });
+      if (!ehM3u8 || !temJs) out.push({ url: f.u, orig: f.u, q: f.q, f, tipo: ehM3u8 ? "HLS (TV)" : aoVivo ? "TS" : "" });
     });
     return out;
   },

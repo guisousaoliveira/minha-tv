@@ -101,6 +101,58 @@ const Saude = {
   },
 };
 
+/**
+ * A última fonte que tocou em cada título e canal: da próxima vez o player começa por ela. Mesma regra, mesmas chaves e
+ * mesmo resumo do SourceHealthCore (:core), para a conta servir aos dois.
+ * chave -> [valor, quando, 1 se veio do Fenix]; valor: "resumo do link|resumo do servidor|versão dela|versão escolhida".
+ */
+const Ultimas = {
+  _m: null,
+  VALE: 180 * 24 * 3600 * 1000,
+  tudo() {
+    if (this._m) return this._m;
+    const raw = store("fontes_lembradas") || {}, corte = Date.now() - this.VALE;
+    this._m = {};
+    Object.keys(raw).filter((k) => raw[k][1] >= corte).sort((a, b) => raw[b][1] - raw[a][1]).slice(0, 500).forEach((k) => { this._m[k] = raw[k]; });
+    return this._m;
+  },
+  /** "f:34" -> "v2:f:34"; "e:5:1:2" -> "v2:e:5" (a série toda); "c:12" -> "v2:c:12". */
+  chave(k) { const p = String(k || "").split(":"); return p[1] ? "v2:" + (p[0] === "s" ? "e" : p[0]) + ":" + p[1] : null; },
+  /** FNV-1a: o endereço tem a senha da lista, e na conta só vai este resumo. */
+  resumo(s) {
+    let x = 0x811c9dc5 | 0;
+    for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 0x01000193);
+    return (x >>> 0).toString(16);
+  },
+  parte(f) { const host = Saude.host(f.u); return [this.resumo(f.u), host ? this.resumo(host) : "", f.v || ""]; },
+  de(chave) { return (chave && this.tudo()[chave]) || null; },
+  versao(chave) { const u = this.de(chave); return (u && u[0].split("|")[3]) || null; },
+  lembrar(chave, valor, em, fenix, calado) {
+    const m = this.tudo(), a = m[chave];
+    if (!chave || (a && (a[1] > em || (a[0] === valor && em - a[1] < 60000)))) return;
+    m[chave] = [valor, em, fenix ? 1 : 0];
+    store("fontes_lembradas", m);
+    if (!calado && this.aoLembrar) this.aoLembrar(chave, valor, em);
+  },
+  tocou(chave, f) { if (chave && f) this.lembrar(chave, this.parte(f).join("|") + "|" + (this.versao(chave) || ""), Date.now(), f.x); },
+  /** Escolheu Dublado ou Legendado: vale mais que a fonte em que tinha parado. */
+  lembrarVersao(chave, v) { if (chave) this.lembrar(chave, "|||" + v, Date.now()); },
+  esquecerTitulos() {
+    const m = this.tudo();
+    Object.keys(m).forEach((k) => { if (k.indexOf("v2:c:") !== 0) delete m[k]; });
+    store("fontes_lembradas", m);
+  },
+  /** A última que tocou na frente. Sem o mesmo link vale o mesmo servidor, na versão que ia tocar; se falhou há pouco, não. */
+  ordenar(chave, fontes) {
+    const u = this.de(chave), p = u && u[0].split("|");
+    if (!p || p.length !== 4 || !fontes.length) return fontes;
+    const now = Date.now(), boa = (f) => Saude.nota(f.u, now) < 3, ver = fontes[0].v || "";
+    const f = fontes.filter((x) => this.parte(x)[0] === p[0] && boa(x))[0] ||
+      fontes.filter((x) => { const y = this.parte(x); return p[1] && y[1] === p[1] && y[2] === ver && !x.h && boa(x); })[0];
+    return f ? [f].concat(fontes.filter((x) => x !== f)) : fontes;
+  },
+};
+
 const pad2 = (n) => (n < 10 ? "0" : "") + n;
 function hora(ms) { const d = new Date(ms); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
 function relogio(seg) {
@@ -361,7 +413,8 @@ const Usuario = {
   canalAberto(id) { store("canais_rec", [id].concat((store("canais_rec") || []).filter((x) => x !== id)).slice(0, 30)); },
   canaisRecentes() { return (store("canais_rec") || []).map((id) => Cat.canalPorId[id]).filter(Boolean); },
   canaisSalvos() { return this.favs().filter((k) => k.indexOf("c:") === 0).map((k) => Cat.canalPorId[k.slice(2)]).filter(Boolean); },
-  versao() { return store("versao") || "dub"; },
+  /** A versão escolhida para o título [chave] (aqui ou em outro aparelho da conta), ou a preferida dos Ajustes. */
+  versao(chave) { return Ultimas.versao(chave) || store("versao") || "dub"; },
   migrarApelidos() {
     const a = Cat.apelidos || {};
     const troca = (k) => {
@@ -959,9 +1012,10 @@ const Conta = {
  */
 const Nuvem = {
   sincronizando: false, pend: {}, fila: Promise.resolve(),
+  fontesLa: {}, fontesPend: {}, fontesT: null, // última fonte de cada título: o que já está na conta e o que falta subir
   FOLGA: 2000,
   ultima() { return store("nuvem_ultima") || 0; },
-  apagarNotas() { ["uid", "favs", "ultima", "prog", "limpo", "limpar"].forEach((k) => store("nuvem_" + k, null)); },
+  apagarNotas() { ["uid", "favs", "ultima", "prog", "limpo", "limpar"].forEach((k) => store("nuvem_" + k, null)); this.fontesLa = {}; },
   /** Um pedido de cada vez: duas gravações ao mesmo tempo podiam se desfazer. */
   naFila(oque, f) {
     const p = this.fila.then(f);
@@ -991,10 +1045,10 @@ const Nuvem = {
   },
 
   // ---------- Supabase ----------
-  async pedir(metodo, caminho, corpo) {
+  async pedir(metodo, caminho, corpo, prefer) {
     const token = await Conta.token();
     if (!token) throw new Error("sem acesso à conta");
-    const o = { method: metodo, headers: { apikey: Conta.ANON, Authorization: "Bearer " + token, Prefer: "return=minimal" } };
+    const o = { method: metodo, headers: { apikey: Conta.ANON, Authorization: "Bearer " + token, Prefer: prefer || "return=minimal" } };
     if (corpo) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(corpo); }
     const r = await comTempo(fetch(Conta.SUPABASE_URL + "/rest/v1/" + caminho, o), 20000);
     if (!r.ok) throw new Error(metodo + " " + caminho.split("?")[0] + ": " + r.status);
@@ -1063,7 +1117,38 @@ const Nuvem = {
     }
     if (tirar.length) { const p = Usuario.progresso(); tirar.forEach((k) => delete p[k]); Usuario.guardarProgresso(p); }
     store("nuvem_prog", novos);
+    // a conta pode ainda não ter onde guardar as fontes: o resto da sincronização vale do mesmo jeito
+    try { await this.baixarFontes(limpo); } catch (e) { console.log("nuvem: fontes só nesta TV (" + e.message + ")"); }
     if (primeira) store("nuvem_uid", uid);
+  },
+  async baixarFontes(limpo) {
+    const l = await this.pedir("GET", "user_sources?select=chave,fonte,updated_at&" + this.eu() + "&chave=like.v2:*&order=updated_at.desc&limit=1000"), la = {};
+    l.forEach((o) => {
+      const em = Date.parse(o.updated_at) || 0;
+      if (!o.chave || !o.fonte || o.fonte.length > 100 || (em <= limpo && o.chave.indexOf("v2:c:") !== 0)) return;
+      la[o.chave] = em; this.fontesLa[o.chave] = o.fonte;
+      const aqui = Ultimas.de(o.chave);
+      if (!aqui || (aqui[0] !== o.fonte && em > aqui[1])) Ultimas.lembrar(o.chave, o.fonte, em, false, true);
+    });
+    const m = Ultimas.tudo();
+    await this.subirFontes(Object.keys(m).filter((k) => this.fontesLa[k] !== m[k][0] && m[k][1] > (la[k] || 0)).map((k) => ({ chave: k, fonte: m[k][0], em: m[k][1] })));
+  },
+  async subirFontes(l) {
+    if (!l.length) return;
+    await this.pedir("POST", "user_sources?on_conflict=user_id,chave", l.map((x) => ({ user_id: Conta.usuario().id, chave: x.chave, fonte: x.fonte, updated_at: new Date(x.em).toISOString() })), "resolution=merge-duplicates,return=minimal");
+    l.forEach((x) => { this.fontesLa[x.chave] = x.fonte; });
+  },
+  /** Tocou por outra fonte: sobe em 10 s, junto com as outras que mudarem até lá (zapear troca várias). */
+  fonte(chave, fonte, em) {
+    if (!this.pronto() || this.fontesLa[chave] === fonte) return;
+    this.fontesPend[chave] = { chave, fonte, em };
+    if (!this.fontesT) this.fontesT = setTimeout(() => this.enviarFontes(), 10000);
+  },
+  enviarFontes() {
+    clearTimeout(this.fontesT); this.fontesT = null;
+    const l = Object.keys(this.fontesPend).map((k) => this.fontesPend[k]);
+    this.fontesPend = {};
+    if (l.length) this.naFila("última fonte", () => this.subirFontes(l));
   },
   /** A mesma regra do NuvemCore.continuar. */
   regra(aqui, la, antes, primeira, ultima, inteira) {
@@ -1098,7 +1183,7 @@ const Nuvem = {
     this.pend[k] = { desde, vai, t: setTimeout(vai, fim ? 0 : Math.max(0, 10000 - (Date.now() - desde))) };
   },
   /** Saiu do player ou do app: não espera os 10 s. */
-  agora() { Object.keys(this.pend).forEach((k) => { clearTimeout(this.pend[k].t); this.pend[k].vai(); }); },
+  agora() { Object.keys(this.pend).forEach((k) => { clearTimeout(this.pend[k].t); this.pend[k].vai(); }); this.enviarFontes(); },
   async subirFavorito(k, ligado) {
     const it = this.item(k);
     if (!it) return;
@@ -1128,6 +1213,8 @@ const Nuvem = {
   historicoLimpo() {
     Object.keys(this.pend).forEach((k) => clearTimeout(this.pend[k].t));
     this.pend = {};
+    Ultimas.esquecerTitulos();
+    this.fontesPend = {}; this.fontesLa = {};
     const em = Date.now();
     store("nuvem_limpo", em); store("nuvem_prog", null);
     if (!Conta.conectado()) return;
@@ -1140,15 +1227,20 @@ const Nuvem = {
     const ate = encodeURIComponent(new Date(em).toISOString());
     await this.pedir("DELETE", "watch_progress?" + this.eu() + "&updated_at=lte." + ate);
     await this.pedir("DELETE", "user_lists?" + this.eu() + "&list_type=eq.watched&created_at=lte." + ate);
+    try {
+      for (const t of ["v2:f:", "v2:e:", "web:"]) await this.pedir("DELETE", "user_sources?" + this.eu() + "&chave=like." + t + "*&updated_at=lte." + ate);
+    } catch (e) { console.log("nuvem: " + e.message); }
     store("nuvem_limpar", null);
   },
   /** Saiu da conta: esquece o que sabia dela (o que está na TV fica). */
   esquecer() {
     Object.keys(this.pend).forEach((k) => clearTimeout(this.pend[k].t));
     this.pend = {};
+    clearTimeout(this.fontesT); this.fontesT = null; this.fontesPend = {};
     this.naFila("saída", async () => { if (!Conta.conectado()) this.apagarNotas(); });
   },
 };
+Ultimas.aoLembrar = (chave, fonte, em) => Nuvem.fonte(chave, fonte, em);
 /** Começou ou terminou de sincronizar: as telas abertas (e as guardadas) mostram o que chegou. */
 function avisarSincronia() {
   const t = Telas.topo(), l = Object.keys(Nav.guardadas).map((k) => Nav.guardadas[k]);
@@ -1727,7 +1819,7 @@ function TelaCatalogo(tipo) {
 
 const relogioCurto = (seg) => { const s = relogio(seg); return s.charAt(0) === "0" ? s.slice(1) : s; };
 /** Fontes de um filme/episódio na versão escolhida; as da outra versão ficam no fim, como reserva. */
-const fontesDe = (v, versao) => ((v && v[versao]) || []).concat((v && v[versao === "dub" ? "leg" : "dub"]) || []);
+const fontesDe = (v, versao) => [versao, versao === "dub" ? "leg" : "dub"].reduce((l, x) => l.concat(((v && v[x]) || []).map((f) => Object.assign({ v: x }, f))), []);
 const temVersao = (v, qual) => !!(v && v[qual] && v[qual].length);
 const comparavel = (s) => semAcento(String(s || "").replace(/[([].*?[)\]]/g, "")).replace(/[^a-z0-9]+/g, "");
 
@@ -2646,7 +2738,7 @@ const Fenix = {
     return fontes;
   },
   /** ref: {tipo: "f"|"s", id, t, e}. Devolve fontes no formato do catálogo ({u, q}), a versão escolhida primeiro. */
-  async fontes(ref) {
+  async fontes(ref, versao) {
     try {
       let lista = [];
       if (ref.tipo === "f") {
@@ -2665,9 +2757,9 @@ const Fenix = {
         }
         lista = await this.buscar("series/" + imdb + ":" + ref.t + ":" + ref.e);
       }
-      const querLeg = Usuario.versao() === "leg";
+      const querLeg = (versao || Usuario.versao()) === "leg";
       return lista.filter((f) => f.leg === querLeg).concat(lista.filter((f) => f.leg !== querLeg))
-        .map((f) => ({ u: f.u, q: f.q + (f.leg ? " · Legendado" : " · Dublado") }));
+        .map((f) => ({ u: f.u, q: f.q + (f.leg ? " · Legendado" : " · Dublado"), v: f.leg ? "leg" : "dub", x: 1 }));
     } catch (e) {
       console.log("fenix: " + e.message);
       return [];
@@ -2705,7 +2797,7 @@ const Player = {
     const v = this.video;
     const marcou = () => {
       const t = this.tentativas && this.tentativas[this.tentIdx];
-      if (t && t.orig) Saude.marcarOk(t.orig);
+      if (t && t.orig) { Saude.marcarOk(t.orig); Ultimas.tocou(this.chaveFonte(), t.f); }
     };
     v.addEventListener("playing", () => { this.tocouUmaVez = true; this.jaTocou = true; this.reconexoes = 0; this.carregando(false); this.ultimoTempo = -1; marcou(); });
     // "esperando dados" vem a cada oscilação: só mostra o carregando se o vídeo ficar parado mais de 1,5 s
@@ -2731,10 +2823,14 @@ const Player = {
   },
 
   // ---------- fontes ----------
+  /** A chave com que a última fonte do que está tocando fica guardada. */
+  chaveFonte() { return this.canalAtual ? "v2:c:" + this.canalAtual.id : Ultimas.chave(this.item && this.item.chave); },
   /** Tentativas de um canal/vídeo: ordenadas por saúde (localStorage) ANTES de cortar em 8; no ao vivo, também a versão .m3u8. */
   montarTentativas(fontes, aoVivo) {
     const base = fontes.filter((f) => !f.h).concat(fontes.filter((f) => f.h));
-    const ordem = Saude.ordenar(base).slice(0, 8);
+    let ordem = Saude.ordenar(base);
+    if (!aoVivo && ordem.length) { const quer = Usuario.versao(this.chaveFonte()); ordem = ordem.filter((f) => f.v === quer).concat(ordem.filter((f) => f.v !== quer)); }
+    ordem = Ultimas.ordenar(this.chaveFonte(), ordem).slice(0, 8);
     const temJs = !!(window.Hls && window.Hls.isSupported());
     const out = [];
     ordem.forEach((f) => {
@@ -2743,9 +2839,9 @@ const Player = {
       // 1) HLS pelo hls.js, com a lista sempre pedida no link original (o endereço redirecionado vence em
       //    segundos). Lista que chega de outra máquina do servidor fora de sincronia recomeça do zero (ver
       //    carregarUrl). Na LG o .ts direto no player da TV piscava a cada 8-15 s; por isso o HLS vem antes.
-      if (m3u8 && temJs) out.push({ url: m3u8, orig: f.u, q: f.q, js: true, tipo: "HLS" });
+      if (m3u8 && temJs) out.push({ url: m3u8, orig: f.u, q: f.q, f, js: true, tipo: "HLS" });
       // 2) reserva: o link do jeito que veio, no player da TV
-      if (!ehM3u8 || !temJs) out.push({ url: f.u, orig: f.u, q: f.q, tipo: ehM3u8 ? "HLS (TV)" : aoVivo ? "TS" : "" });
+      if (!ehM3u8 || !temJs) out.push({ url: f.u, orig: f.u, q: f.q, f, tipo: ehM3u8 ? "HLS (TV)" : aoVivo ? "TS" : "" });
     });
     return out;
   },
@@ -2962,13 +3058,14 @@ const Player = {
   carregarItem(item, pos) {
     this.item = item;
     this.ultimaChave = item.chave;
-    const fontes = item.fontes || fontesDe(item.v, Usuario.versao());
-    const extras = item.fenix ? Fenix.fontes(item.fenix) : Promise.resolve([]);
-    if (!fontes.length && item.fenix) {
-      // sem nenhuma fonte do catálogo: espera o Fenix (até 4 s) antes de dizer que não tem
+    const versao = this.versao(), ultima = Ultimas.de(this.chaveFonte());
+    const fontes = item.fontes || fontesDe(item.v, versao);
+    const extras = item.fenix ? Fenix.fontes(item.fenix, versao) : Promise.resolve([]);
+    if (item.fenix && (!fontes.length || (ultima && ultima[2]))) {
+      // sem nenhuma fonte do catálogo, ou parou numa do Fenix: espera ele (até 4 s) antes de começar
       this.parar(true);
       this.ativo = true; this.aoVivo = false; this.tentativas = []; this.tentIdx = 0; this.tocouUmaVez = this.jaTocou = false;
-      extras.then((l) => { if (this.item === item && this.ativo) this.comecar(l, false); });
+      extras.then((l) => { if (this.item === item && this.ativo) this.comecar(fontes.concat(l), false); });
     } else {
       this.comecar(fontes, false);
       // as do Fenix entram no fim da fila, como reserva (o vídeo já começou pelas do catálogo)
@@ -2984,9 +3081,11 @@ const Player = {
     this.carregarItem(it, p && p.pos > 30 ? p.pos : 0);
     if (this.ui) this.ui.trocou();
   },
+  versao() { return Usuario.versao(this.chaveFonte()); },
+  guardarVersao(v) { store("versao", v); Ultimas.lembrarVersao(this.chaveFonte(), v); },
   /** Dublado <-> Legendado no mesmo ponto do vídeo (e passa a ser a versão preferida). */
   trocarVersao() {
-    store("versao", Usuario.versao() === "dub" ? "leg" : "dub");
+    this.guardarVersao(this.versao() === "dub" ? "leg" : "dub");
     this.carregarItem(this.item, this._retomar || this.video.currentTime);
   },
 
@@ -3228,7 +3327,7 @@ function TelaPlayer() {
     if (serie) l.push(["Episódios", "ListVideo", painelEpisodios]);
     if (faixasDe("textTracks").length) l.push(["Legendas", "Captions", painelLegendas]);
     if (faixasDe("audioTracks").length > 1) l.push(["Áudio", "Volume2", painelAudio]);
-    if (filme() && temVersao(v, "dub") && temVersao(v, "leg")) l.push([nomeVersao(Usuario.versao()), "Languages", painelVersao]);
+    if (filme() && temVersao(v, "dub") && temVersao(v, "leg")) l.push([nomeVersao(P.versao()), "Languages", painelVersao]);
     l.push(["Fonte", "MonitorPlay", painelFontes], ["Tela", "Maximize", painelTela]);
     if (filme()) l.push(["Velocidade", "Gauge", painelVelocidade]);
     if (k) l.push(["Minha lista", Usuario.ehFav(k) ? "Check" : "Plus", () => { toast(Usuario.trocarFav(k) ? "Adicionado à Minha lista" : "Tirado da Minha lista"); botoes(); }]);
@@ -3281,13 +3380,13 @@ function TelaPlayer() {
       return { t: [it.ep, it.nome].filter(Boolean).join("  "), d: vistos[it.chave] ? "Visto" : p && p.dur ? "Parou em " + Math.round(100 * p.pos / p.dur) + "%" : null, sel: i === P.filaIdx, ok: () => { if (i !== P.filaIdx) P.irPara(i); } };
     }));
   };
-  const painelVersao = () => painel("Versão", ["dub", "leg"].map((v) => ({ t: nomeVersao(v), sel: Usuario.versao() === v, ok: () => { if (Usuario.versao() !== v) { P.trocarVersao(); botoes(); } } })));
+  const painelVersao = () => painel("Versão", ["dub", "leg"].map((v) => ({ t: nomeVersao(v), sel: P.versao() === v, ok: () => { if (P.versao() !== v) { P.trocarVersao(); botoes(); } } })));
   const painelFontes = () => {
     const l = P.tentativas;
     if (!l.length) { toast("Ainda procurando onde tocar este item."); return; }
     painel("Fonte", l.map((t, i) => ({
       t: "Fonte " + (i + 1) + " de " + l.length + (i === P.tentIdx ? "  (tocando)" : ""), d: [t.q, t.tipo, (Saude.host(t.orig || t.url) || "").replace(/^www\./, "")].filter(Boolean).join(" · "), sel: i === P.tentIdx,
-      ok: () => { if (i === P.tentIdx) return; const pos = P.aoVivo ? 0 : P._retomar || P.video.currentTime; P.tentIdx = i; P.reconexoes = 0; if (pos > 5) P._retomar = pos; P.tentar(); },
+      ok: () => { if (i === P.tentIdx) return; if (!P.aoVivo && t.f.v && t.f.v !== P.versao()) P.guardarVersao(t.f.v); const pos = P.aoVivo ? 0 : P._retomar || P.video.currentTime; P.tentIdx = i; P.reconexoes = 0; if (pos > 5) P._retomar = pos; P.tentar(); },
     })));
   };
   const painelTela = () => { const a = P.video.style.objectFit || "contain"; painel("Formato da tela", TELAS.map((x) => ({ t: x[1], sel: x[0] === a, ok: () => { P.video.style.objectFit = x[0]; } }))); };

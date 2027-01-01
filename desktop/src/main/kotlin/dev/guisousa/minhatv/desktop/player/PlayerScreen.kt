@@ -678,7 +678,7 @@ fun PlayerScreen() {
                             val label = listOfNotNull("Fonte ${i + 1}", src.quality?.takeIf { it.isNotBlank() }).joinToString(" · ")
                             val detalhe = src.version?.let { Repository.versionName(it) }
                             LinhaOpcaoPainel(label, detalhe, i == p.sourceIndex) {
-                                p.playSource(i)
+                                p.escolherFonte(i)
                                 painel = PainelPlayer.NENHUM
                             }
                         }
@@ -1502,7 +1502,7 @@ fun PreviewPlayer(p: PlayerController, onFullscreen: () -> Unit, modifier: Modif
                 LazyColumn {
                     itemsIndexed(p.sources) { i, src ->
                         val label = listOfNotNull("Fonte ${i + 1}", src.quality?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                        LinhaOpcaoPainel(label, null, i == p.sourceIndex) { p.playSource(i); painel = PainelPlayer.NENHUM }
+                        LinhaOpcaoPainel(label, null, i == p.sourceIndex) { p.escolherFonte(i); painel = PainelPlayer.NENHUM }
                     }
                 }
             }
