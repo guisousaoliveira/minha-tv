@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.data.LocalStore
+import dev.guisousa.minhatv.core.CanaisWeb
 import dev.guisousa.minhatv.core.FontesWeb
 import dev.guisousa.minhatv.core.TmdbCore
 import coil.compose.AsyncImage
@@ -47,12 +48,16 @@ private val FILTROS = listOf("Todas" to null, "Dublado" to FontesWeb.Audio.DUBLA
 private fun favoritasGuardadas() = LocalStore.lerTexto(FAVORITAS).orEmpty().split(',').filter { it.isNotBlank() }
 
 /** A próxima a tentar, na mesma ordem da folha (favoritas primeiro). */
-fun proximaFonte(atual: String, testadas: Set<String>): FontesWeb.Fonte =
-    FontesWeb.proxima(FontesWeb.lista(favoritasGuardadas()), atual, testadas)
+fun proximaFonte(atual: String, testadas: Set<String>, canal: String? = null): FontesWeb.Fonte =
+    FontesWeb.proxima(if (canal != null) fontesDoCanal(canal) else FontesWeb.lista(favoritasGuardadas()), atual, testadas)
+
+/** As fontes da web de um canal ao vivo, favoritas primeiro. Vazio = o canal não tem. */
+fun fontesDoCanal(canal: String): List<FontesWeb.Fonte> = CanaisWeb.fontes(canal, favoritasGuardadas())
 
 /**
  * A escolha da fonte, igual à do site: folha que sobe de baixo, com filtro de áudio, favoritas e a próxima a tentar.
  * Serve a tela do título (em pé) e o player (deitado). [atual] é a fonte marcada e [testadas] as já abertas neste título.
+ * Com [canal] mostra as do canal ao vivo, que não têm filtro de áudio.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +67,7 @@ fun FolhaDeFontes(
     serie: Boolean,
     onFechar: () -> Unit,
     onNavegador: (() -> Unit)? = null,
+    canal: String? = null,
     onEscolher: (FontesWeb.Fonte) -> Unit,
 ) {
     val tela = LocalConfiguration.current
@@ -70,7 +76,7 @@ fun FolhaDeFontes(
     var audio by remember { mutableStateOf<FontesWeb.Audio?>(null) }
     var favoritas by remember { mutableStateOf(favoritasGuardadas()) }
     // a ordem só muda ao abrir de novo ou trocar o filtro: marcar a estrela não pode fazer o cartão fugir do dedo
-    val lista = remember(audio) { FontesWeb.lista(favoritas, audio) }
+    val lista = remember(audio) { if (canal != null) fontesDoCanal(canal) else FontesWeb.lista(favoritas, audio) }
     val (podemFalhar, boas) = remember(lista) { lista.partition { it.instavel && it.id !in favoritas } }
 
     @Composable
@@ -79,6 +85,7 @@ fun FolhaDeFontes(
             linha.forEach { f ->
                 CartaoFonte(
                     f, f.id == atual, f.id in testadas, f.id in favoritas, Modifier.weight(1f),
+                    detalhe = if (canal != null) "Ao vivo" else f.audio.nome,
                     onFavorita = {
                         favoritas = if (f.id in favoritas) favoritas - f.id else favoritas + f.id
                         LocalStore.gravarTexto(FAVORITAS, favoritas.joinToString(","))
@@ -105,12 +112,13 @@ fun FolhaDeFontes(
             if (larga) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Fontes da web", Modifier.weight(1f), color = W4.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Abas(audio, Modifier.width(320.dp)) { audio = it }
+                    if (canal == null) Abas(audio, Modifier.width(320.dp)) { audio = it }
                 }
             } else {
                 Text("Fontes da web", Modifier.padding(top = 8.dp), color = W4.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Se uma não tocar, tente a próxima.", Modifier.padding(top = 2.dp), color = W4.TextSecondary, fontSize = 13.sp)
-                Abas(audio, Modifier.fillMaxWidth().padding(vertical = 14.dp)) { audio = it }
+                if (canal == null) Abas(audio, Modifier.fillMaxWidth().padding(vertical = 14.dp)) { audio = it }
+                else Spacer(Modifier.height(14.dp))
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 grade(boas)
@@ -143,7 +151,7 @@ fun FolhaDeFontes(
                         Text("Não abriu?", color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         val n = testadas.size
                         Text(
-                            "$n já testada${if (n > 1) "s" else ""} neste ${if (serie) "episódio" else "filme"}. A próxima é ${proxima.nome}.",
+                            "$n já testada${if (n > 1) "s" else ""} neste ${if (canal != null) "canal" else if (serie) "episódio" else "filme"}. A próxima é ${proxima.nome}.",
                             color = W4.TextSecondary, fontSize = 12.sp, lineHeight = 16.sp,
                         )
                     }
@@ -228,7 +236,7 @@ private fun Abas(ativa: FontesWeb.Audio?, modifier: Modifier, onEscolher: (Fonte
 
 @Composable
 private fun CartaoFonte(
-    fonte: FontesWeb.Fonte, marcada: Boolean, testada: Boolean, favorita: Boolean, modifier: Modifier,
+    fonte: FontesWeb.Fonte, marcada: Boolean, testada: Boolean, favorita: Boolean, modifier: Modifier, detalhe: String,
     onFavorita: () -> Unit, onClick: () -> Unit,
 ) {
     val corNome = when { marcada -> W4.OnAction; testada -> W4.TextMuted; else -> W4.Text }
@@ -246,7 +254,7 @@ private fun CartaoFonte(
                 if (marcada) { Spacer(Modifier.width(5.dp)); LucideIcon(Lucide.Check, W4.OnAction, size = 14.dp, traco = 3f) }
             }
             Text(
-                if (testada && !marcada) "Já testada" else fonte.audio.nome,
+                if (testada && !marcada) "Já testada" else detalhe,
                 color = corDetalhe, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

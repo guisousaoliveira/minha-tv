@@ -56,6 +56,7 @@ import dev.guisousa.badwolf.mobile.v2.PlayerV2Acoes
 import dev.guisousa.badwolf.mobile.v2.PlayerV2Estado
 import dev.guisousa.badwolf.mobile.v2.W4Theme
 import dev.guisousa.badwolf.mobile.v2.duracaoPlayer
+import dev.guisousa.badwolf.mobile.v2.fontesDoCanal
 import dev.guisousa.minhatv.core.TmdbCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1105,6 +1106,11 @@ class PlayerActivity : ComponentActivity() {
             notice(if (added) "Adicionado à Minha lista" else "Removido da Minha lista")
         }
         if (isLive) options += PlayerControls.Choice("Recarregar canal") to { play(index) }
+        val daWeb = if (isLive) fontesDoCanal(current.name).size else 0
+        if (daWeb > 0) options += PlayerControls.Choice("Assistir pela web", if (daWeb > 1) "$daWeb fontes" else "1 fonte") to {
+            WebPlayerActivity.abrirCanal(this, current.name)
+            finish() // fechar aqui solta a conexão do canal
+        }
         controls.showPanel(current.name, options.map { it.first }) { options[it].second() }
     }
 

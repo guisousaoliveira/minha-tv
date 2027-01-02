@@ -3,17 +3,22 @@ name: App Beta (celular)
 # Redesenho no visual do W4LLE (branch "redesign"). Gera o APK "Bad Wolf Beta", que instala ao lado do app oficial,
 # publica como pré-lançamento (a atualização automática do app oficial só olha a versão oficial mais recente e
 # ignora pré-lançamentos) e tira prints num celular virtual.
-# Rodado à mão (workflow_dispatch) é só teste: gera o APK como artefato, sem publicar nada, e confere as fontes da web.
+# Rodado à mão (workflow_dispatch) é teste: gera o APK como artefato e confere as fontes da web. Só publica o
+# pré-lançamento se "publicar" for marcado.
 on:
   push:
     branches: [redesign]
   workflow_dispatch:
     inputs:
       roteiro:
-        description: 'fontes = abre cada fonte da web; fora-do-app = o aviso, o botão e a última fonte; botao-web = o botão em todo título'
+        description: 'fontes = abre cada fonte da web; fora-do-app = o aviso, o botão e a última fonte; botao-web = o botão em todo título; aovivo-web = os canais ao vivo pela web'
         default: fontes-web
         type: choice
-        options: [fontes-web, fora-do-app, botao-web]
+        options: [fontes-web, fora-do-app, botao-web, aovivo-web]
+      publicar:
+        description: 'Publica o Beta como pré-lançamento (o app oficial não muda)'
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -45,15 +50,16 @@ jobs:
           path: Mobile-BadWolfBeta.apk
 
       - name: Publicar pré-lançamento
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.publicar
         uses: softprops/action-gh-release@v2
         with:
           tag_name: beta-celular-${{ github.run_number }}
           name: Bad Wolf Beta (celular) ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           prerelease: true
           make_latest: false
           body: |
-            App Beta do celular: redesenho no visual do W4LLE. Instala ao lado do app oficial ("Bad Wolf Beta").
+            App Beta do celular, para testar novidades antes. Instala ao lado do app oficial ("Bad Wolf Beta").
             Commit: ${{ github.sha }}
           files: Mobile-BadWolfBeta.apk
 

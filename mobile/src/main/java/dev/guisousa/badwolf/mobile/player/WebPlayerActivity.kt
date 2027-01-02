@@ -45,7 +45,9 @@ import dev.guisousa.badwolf.mobile.v2.AbrindoPelaWeb
 import dev.guisousa.badwolf.mobile.v2.FolhaDeFontes
 import dev.guisousa.badwolf.mobile.v2.NaoEstaTocando
 import dev.guisousa.badwolf.mobile.v2.W4Theme
+import dev.guisousa.badwolf.mobile.v2.fontesDoCanal
 import dev.guisousa.badwolf.mobile.v2.proximaFonte
+import dev.guisousa.minhatv.core.CanaisWeb
 import dev.guisousa.minhatv.core.FontesWeb
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicLong
@@ -57,6 +59,8 @@ import kotlin.math.abs
  *
  * Quem toca o vídeo é a página. O minuto chega de dois jeitos ([Ponte]): há fontes que avisam sozinhas, como no site, e
  * nas outras o [FontesWeb.OLHEIRO] acha o vídeo na página. Com ele o título entra no "Continuar assistindo".
+ *
+ * Serve também os canais ao vivo ([abrirCanal]), que não têm minuto: o olheiro só avisa que a imagem está passando.
  */
 class WebPlayerActivity : ComponentActivity() {
     private lateinit var raiz: FrameLayout
@@ -67,6 +71,9 @@ class WebPlayerActivity : ComponentActivity() {
     private var aoSairDaTelaCheia: WebChromeClient.CustomViewCallback? = null
     private var fonte = FontesWeb.todas.first()
     private lateinit var titulo: FontesWeb.Titulo
+    private var canal: String? = null // nome do canal; null = filme ou episódio
+    private var canalSeg = 0 // segundos de canal no ar nesta fonte
+    private val chave get() = canal?.let { "canal:" + CanaisWeb.chave(it) } ?: titulo.chave
     private var entrada: Entry? = null // sem ela o app toca, mas não tem onde guardar o minuto
     private val inicio = AtomicLong() // segundos: o ponto que o olheiro ainda vai pedir (lido em outra linha de execução)
     private var retomarMs = 0L
@@ -87,7 +94,13 @@ class WebPlayerActivity : ComponentActivity() {
             intent.getIntExtra(TEMPORADA, -1).takeIf { it >= 0 },
             intent.getIntExtra(EPISODIO, -1).takeIf { it >= 0 },
         )
-        fonte = FontesWeb.porId(savedInstanceState?.getString(FONTE) ?: intent.getStringExtra(FONTE) ?: ultimaFonte(titulo))
+        canal = intent.getStringExtra(CANAL)
+        val pedida = savedInstanceState?.getString(FONTE) ?: intent.getStringExtra(FONTE)
+        fonte = canal?.let { c ->
+            val lista = fontesDoCanal(c)
+            val id = pedida ?: LocalStore.lerTexto(FONTE_DO_CANAL + chave)
+            lista.firstOrNull { it.id == id } ?: lista.firstOrNull() ?: run { finish(); return }
+        } ?: FontesWeb.porId(pedida ?: ultimaFonte(titulo))
         entrada = intent.getStringExtra(ENTRADA)?.let { runCatching { json.decodeFromString(Entry.serializer(), it) }.getOrNull() }
         retomarMs = entrada?.let { Repository.getResume(it.url) } ?: 0L
         raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -147,7 +160,8 @@ class WebPlayerActivity : ComponentActivity() {
         mostrarBarra()
         ultimo = null
         tocadoSeg = 0.0
-        testadas[titulo.chave] = testadas(titulo) + fonte.id
+        canalSeg = 0
+        testadas[chave] = testadas(chave) + fonte.id
         val ponto = retomarMs / 1000
         inicio.set(if (fonte.avisaTempo) 0 else ponto)
         val endereco = fonte.endereco(titulo.tmdb, titulo.temporada, titulo.episodio, ponto)
@@ -159,7 +173,8 @@ class WebPlayerActivity : ComponentActivity() {
             W4Theme {
                 if (escolhendo) FolhaDeFontes(
                     atual = fonte.id,
-                    testadas = testadas(titulo),
+                    testadas = testadas(chave),
+                    canal = canal,
                     serie = titulo.serie,
                     onFechar = { escolhendo = false },
                 ) { nova -> escolhendo = false; trocar(nova) }
@@ -173,7 +188,7 @@ class WebPlayerActivity : ComponentActivity() {
                 when (recado) {
                     Recado.ABRINDO -> AbrindoPelaWeb(fonte.nome)
                     Recado.PARADO -> {
-                        val proxima = proximaFonte(fonte.id, testadas(titulo))
+                        val proxima = proximaFonte(fonte.id, testadas(chave), canal)
                         NaoEstaTocando(proxima.nome, { trocar(proxima) }) { recado = Recado.NADA }
                     }
                     Recado.NADA -> Unit
@@ -185,14 +200,14 @@ class WebPlayerActivity : ComponentActivity() {
     private fun trocar(nova: FontesWeb.Fonte) {
         guardar() // a outra fonte começa de onde esta parou
         fonte = nova
-        LocalStore.gravarTexto(FONTE_USADA, nova.id)
+        if (canal == null) LocalStore.gravarTexto(FONTE_USADA, nova.id)
         abrirFonte()
     }
 
     /** Passou um tempo e o vídeo não andou: oferece a próxima fonte. Com a folha aberta ou o app atrás, espera mais. */
     private fun conferirSeTocou() {
         // sem o olheiro não dá para saber se as fontes que não avisam o minuto estão tocando: não incomoda à toa
-        if (ultimo != null || !(fonte.avisaTempo || WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))) return
+        if (ultimo != null || canalSeg > 0 || !(fonte.avisaTempo || WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))) return
         if (escolhendo || !Repository.playbackActive) raiz.postDelayed(conferir, 5_000)
         else { Log.i(TAG, "não começou: ${fonte.id}"); recado = Recado.PARADO }
     }
@@ -216,11 +231,26 @@ class WebPlayerActivity : ComponentActivity() {
         @JavascriptInterface
         fun video(posicao: Double, duracao: Double) {
             val t = FontesWeb.tempo(posicao, duracao) ?: return
-            runOnUiThread { if (!fonte.avisaTempo) anotar(t) }
+            runOnUiThread { if (canal != null) noAr() else if (!fonte.avisaTempo) anotar(t) }
         }
+
+        /** Tem imagem passando num vídeo que não é filme. Só interessa quando o que se abriu foi um canal. */
+        @JavascriptInterface
+        fun canal() = runOnUiThread { if (canal != null) noAr() }
+    }
+
+    /** Mais um segundo de canal no ar. Passou de um minuto, é a fonte que abre da próxima vez neste canal. */
+    private fun noAr() {
+        recado = Recado.NADA
+        if (++canalSeg == 1) Log.i(TAG, "canal com imagem: ${fonte.id}")
+        if (canalSeg != 60) return
+        Log.i(TAG, "canal no ar: ${fonte.id}")
+        testadas[chave] = testadas(chave) - fonte.id
+        LocalStore.gravarTexto(FONTE_DO_CANAL + chave, fonte.id)
     }
 
     private fun anotar(t: FontesWeb.Tempo) {
+        if (canal != null) return
         if (isDestroyed) return
         // o player passou sozinho para outro episódio: o minuto não é deste
         if (t.episodio != null && (t.episodio != titulo.episodio || (t.temporada ?: titulo.temporada) != titulo.temporada)) return
@@ -228,7 +258,7 @@ class WebPlayerActivity : ComponentActivity() {
         if (andou > 0 && andou < 20) tocadoSeg += andou
         // tocou de verdade: não é uma das que "já foram testadas" sem sucesso
         if (tocadoSeg > 60) {
-            testadas[titulo.chave] = testadas(titulo) - fonte.id
+            testadas[chave] = testadas(chave) - fonte.id
             if (lembrada != fonte.id) {
                 lembrada = fonte.id
                 Repository.lembrarFonteWeb(titulo, entrada, fonte)
@@ -371,8 +401,9 @@ class WebPlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        barra.removeCallbacks(esconder)
-        raiz.removeCallbacks(conferir)
+        // canal sem player fecha antes de montar a tela
+        if (::barra.isInitialized) barra.removeCallbacks(esconder)
+        if (::raiz.isInitialized) raiz.removeCallbacks(conferir)
         // fora da tela antes de destruir: senão o som continua por um instante e o Android reclama
         web?.let { raiz.removeView(it); it.destroy() }
         web = null
@@ -403,15 +434,22 @@ class WebPlayerActivity : ComponentActivity() {
         private const val FONTE = "fonte"
         private const val ENTRADA = "entrada"
         private const val FONTE_USADA = "fonte_web"
+        private const val CANAL = "canal"
+        private const val FONTE_DO_CANAL = "fonte_web_" // + a chave do canal
         private val json = Json { ignoreUnknownKeys = true }
         private val testadas = HashMap<String, Set<String>>() // só até o app fechar: amanhã a mesma fonte pode abrir
 
         /** As fontes já abertas neste título que não chegaram a tocar. */
-        fun testadas(titulo: FontesWeb.Titulo): Set<String> = testadas[titulo.chave].orEmpty()
+        fun testadas(titulo: FontesWeb.Titulo): Set<String> = testadas(titulo.chave)
+        private fun testadas(chave: String): Set<String> = testadas[chave].orEmpty()
 
         /** A última que tocou este título; sem ela, a última escolhida em qualquer um. */
         fun ultimaFonte(titulo: FontesWeb.Titulo): String? =
             Repository.fonteWebDe(titulo) ?: LocalStore.lerTexto(FONTE_USADA)
+
+        /** Canal ao vivo pelo nome do catálogo. Abre na última fonte que funcionou nele. */
+        fun abrirCanal(context: Context, canal: String) =
+            context.startActivity(Intent(context, WebPlayerActivity::class.java).putExtra(CANAL, canal))
 
         /**
          * [entrada] é o título como o app o guarda (do catálogo ou de [Repository.webEntry]): é nela que fica o minuto.

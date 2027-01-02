@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -107,6 +108,7 @@ import dev.guisousa.badwolf.mobile.player.MotorAoVivo
 import dev.guisousa.badwolf.mobile.player.PlaybackQueue
 import dev.guisousa.badwolf.mobile.player.PlayerHttp
 import dev.guisousa.badwolf.mobile.player.StableRedirectDataSource
+import dev.guisousa.badwolf.mobile.player.WebPlayerActivity
 import dev.guisousa.badwolf.mobile.ui.Nav
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -377,6 +379,10 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(W4.Border))
+            canalAtual?.let { c ->
+                val daWeb = remember(c.name) { fontesDoCanal(c.name).size }
+                if (daWeb > 0) FaixaPelaWeb(daWeb) { WebPlayerActivity.abrirCanal(context, c.name) }
+            }
         }
 
         // =========================================================================================================
@@ -529,6 +535,23 @@ fun AoVivoV2(nav: Nav, onSearch: () -> Unit, onConta: () -> Unit) {
 // =====================================================================================================================
 // Prévia: "Aguardando sinal" e botões da barra do player
 // =====================================================================================================================
+
+/** O mesmo canal no player de outro site, para quando as fontes do app não abrem. Só nos canais que têm. */
+@Composable
+private fun FaixaPelaWeb(fontes: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(46.dp).background(W4.Surface).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LucideIcon(Lucide.Globe, W4.Text, size = 16.dp)
+        Spacer(Modifier.width(10.dp))
+        Text("Assistir pela web", Modifier.weight(1f), color = W4.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("$fontes fonte${if (fontes > 1) "s" else ""}", color = W4.TextMuted, fontSize = 12.sp)
+        Spacer(Modifier.width(4.dp))
+        LucideIcon(Lucide.ChevronRight, W4.TextMuted, size = 16.dp)
+    }
+}
 
 /** Estado inicial do player igual ao TvSectionBeta.jsx (fundo radial suave + ícone TV + "Aguardando sinal"). */
 @Composable

@@ -80,6 +80,10 @@ object FontesWeb {
     private fun fonte(id: String, nome: String, audio: Audio, filme: String, serie: String, inicio: String? = null, instavel: Boolean = false) =
         Fonte(id, nome, audio, filme, serie, inicio, instavel)
 
+    /** Fonte de um endereço só, sem título: os canais ao vivo ([CanaisWeb]). */
+    internal fun fixa(id: String, nome: String, endereco: String, instavel: Boolean) =
+        Fonte(id, nome, Audio.VARIOS, endereco, endereco, null, instavel)
+
     /** Favoritas primeiro, na ordem em que foram marcadas. Dublado e Legendado trazem junto as de vários idiomas. */
     fun lista(favoritas: List<String> = emptyList(), audio: Audio? = null): List<Fonte> {
         val favs = favoritas.mapNotNull { id -> todas.firstOrNull { it.id == id } }
@@ -123,7 +127,8 @@ object FontesWeb {
 
     /**
      * Para os players que não avisam o tempo: entra em cada quadro da página, acha o vídeo do filme, pede ao app o ponto
-     * de começar (uma vez só) e conta em que segundo está.
+     * de começar (uma vez só) e conta em que segundo está. Vídeo sem duração de filme é canal ao vivo (ou anúncio):
+     * só avisa que está passando.
      */
     val OLHEIRO: String = """
         (function () {
@@ -140,9 +145,9 @@ object FontesWeb {
           document.addEventListener('playing', comecar, true);
           document.addEventListener('timeupdate', function (ev) {
             var v = ev.target, agora = Date.now();
-            if (!filme(v) || v.paused || agora - ultimo < 1000) return;
-            ultimo = agora;
-            $PONTE.video(v.currentTime, v.duration);
+            if (!v || v.tagName !== 'VIDEO' || v.paused || agora - ultimo < 1000) return;
+            if (filme(v)) { ultimo = agora; $PONTE.video(v.currentTime, v.duration); }
+            else if (v.videoWidth > 0) { ultimo = agora; $PONTE.canal(); }
           }, true);
         })();
     """.trimIndent()
