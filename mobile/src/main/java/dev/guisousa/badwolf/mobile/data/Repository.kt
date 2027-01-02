@@ -717,6 +717,7 @@ object Repository {
     fun fenixFilme(tmdb: Long, titulo: String, capa: String?): List<Entry> {
         val querLeg = LocalStore.preferredVersion == LEG
         return FenixAddon.filme(tmdb).sortedBy { if (it.legendado == querLeg) 0 else 1 }.map { f ->
+            doFenix[f.url] = tmdb
             val v = if (f.legendado) LEG else DUB
             Entry(
                 name = titulo, url = f.url, logo = capa, type = ContentType.MOVIE, version = v,
@@ -744,6 +745,31 @@ object Repository {
         episode = t.episodio,
     ).also { web[it.url] = it }
 
+    /** Filmes que tocam direto do Fenix (link -> TMDB): o player precisa saber qual é para oferecer as fontes da web. */
+    private val doFenix = ConcurrentHashMap<String, Long>()
+
+    /** Título do catálogo sem código do TMDB: qual é ele nas fontes da web, achado pelo nome ou escolhido pela pessoa. */
+    class EscolhaWeb(val tmdb: Long, val rotulo: String)
+
+    private fun chaveEscolha(e: Entry) = SourceHealthCore.chaveDe(e.url)?.let { "web_de:$it" }
+
+    fun escolhaWeb(e: Entry): EscolhaWeb? = chaveEscolha(e)?.let { LocalStore.lerTexto(it) }?.let { s ->
+        s.substringBefore('|').toLongOrNull()?.let { EscolhaWeb(it, s.substringAfter('|')) }
+    }
+
+    fun guardarEscolhaWeb(e: Entry, escolha: EscolhaWeb) { chaveEscolha(e)?.let { LocalStore.gravarTexto(it, "${escolha.tmdb}|${escolha.rotulo}") } }
+
+    private fun tituloWeb(e: Entry): FontesWeb.Titulo? {
+        val tmdb = tmdbDoPlayer(e)?.second ?: escolhaWeb(e)?.tmdb ?: return null
+        if (e.url.startsWith(F)) return FontesWeb.Titulo(tmdb)
+        val p = e.url.split(':')
+        return FontesWeb.Titulo(tmdb, p.getOrNull(3)?.toIntOrNull() ?: return null, p.getOrNull(4)?.toIntOrNull() ?: return null)
+    }
+
+    /** O que abrir nas fontes da web quando nenhuma do app toca [e]: o título e onde fica guardado o minuto. */
+    fun naWeb(e: Entry): Pair<FontesWeb.Titulo, Entry>? =
+        doFenix[e.url]?.let { FontesWeb.Titulo(it) }?.let { it to webEntry(it, e.name, e.logo) } ?: tituloWeb(e)?.let { it to e }
+
     // ---------- Última fonte da web ----------
 
     /** A mesma chave do W4LLE TV: com a conta, o site e o celular abrem o título na mesma fonte. */
@@ -763,10 +789,7 @@ object Repository {
         val web = chaveParouWeb(e)?.let { SourceHealth.ultima(it) } ?: return null
         val direta = SourceHealth.ultima(SourceHealthCore.chaveDe(e.url) ?: return null)
         if (direta != null && direta.em > web.em) return null
-        val (tipo, tmdb) = tmdbDoPlayer(e) ?: return null
-        val p = e.url.split(':')
-        val t = if (tipo == "movie") FontesWeb.Titulo(tmdb)
-        else FontesWeb.Titulo(tmdb, p.getOrNull(3)?.toIntOrNull() ?: return null, p.getOrNull(4)?.toIntOrNull() ?: return null)
+        val t = tituloWeb(e) ?: return null
         return t to FontesWeb.porId(web.valor)
     }
 

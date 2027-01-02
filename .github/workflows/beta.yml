@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       roteiro:
-        description: 'fontes = abre cada fonte da web; fora-do-app = o aviso, o botão e a última fonte'
+        description: 'fontes = abre cada fonte da web; fora-do-app = o aviso, o botão e a última fonte; botao-web = o botão em todo título'
         default: fontes-web
         type: choice
-        options: [fontes-web, fora-do-app]
+        options: [fontes-web, fora-do-app, botao-web]
 
 permissions:
   contents: write

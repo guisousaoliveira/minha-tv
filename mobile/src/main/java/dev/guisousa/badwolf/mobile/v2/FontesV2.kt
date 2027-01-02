@@ -37,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.guisousa.badwolf.mobile.data.LocalStore
 import dev.guisousa.minhatv.core.FontesWeb
+import dev.guisousa.minhatv.core.TmdbCore
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 
 private const val FAVORITAS = "fontes_favoritas"
 private val FILTROS = listOf("Todas" to null, "Dublado" to FontesWeb.Audio.DUBLADO, "Legendado" to FontesWeb.Audio.LEGENDADO)
@@ -148,6 +151,61 @@ fun FolhaDeFontes(
                     BotaoPrimario("Testar a próxima", null, compacto = true) { onEscolher(proxima) }
                 }
             } else Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/** "Qual destes é?": o catálogo não sabe o código deste título e o nome serve para mais de um. [achados] null = procurando. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolhaDeTitulos(
+    nome: String, serie: Boolean, achados: List<TmdbCore.Item>?, falhou: Boolean,
+    onFechar: () -> Unit, onTentar: () -> Unit, onEscolher: (TmdbCore.Item) -> Unit,
+) {
+    val altura = LocalConfiguration.current.screenHeightDp
+    ModalBottomSheet(
+        onDismissRequest = onFechar,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 560.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = W4.Surface,
+        scrimColor = Color.Black.copy(alpha = 0.6f),
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(36.dp).height(4.dp).clip(W4.Pill).background(Color.White.copy(alpha = 0.2f)))
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = (altura * 0.8f).dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            val lista = achados.orEmpty()
+            Text(
+                if (lista.isEmpty()) "Fontes da web" else if (serie) "Qual destas séries é?" else "Qual destes filmes é?",
+                Modifier.padding(top = 8.dp), color = W4.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                when {
+                    falhou -> "Não consegui procurar agora. Confira a internet."
+                    achados == null -> "Procurando “$nome”…"
+                    lista.isEmpty() -> "Não achei “$nome” na web."
+                    else -> "Toque no certo. O app lembra da próxima vez."
+                },
+                Modifier.padding(top = 2.dp, bottom = 14.dp), color = W4.TextSecondary, fontSize = 13.sp,
+            )
+            if (falhou) BotaoPrimario("Tentar de novo", Lucide.RefreshCw, Modifier.fillMaxWidth(), onClick = onTentar)
+            lista.forEach { i ->
+                Row(
+                    Modifier.fillMaxWidth().clip(W4.RadiusMd).clickable { onEscolher(i) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage(
+                        TmdbCore.img(i.poster, "w154"), null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(52.dp).height(78.dp).clip(W4.RadiusSm).background(W4.SurfaceRaised),
+                    )
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(i.titulo, color = W4.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(i.ano ?: "Sem data", Modifier.padding(top = 2.dp), color = W4.TextMuted, fontSize = 13.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
         }
     }
 }

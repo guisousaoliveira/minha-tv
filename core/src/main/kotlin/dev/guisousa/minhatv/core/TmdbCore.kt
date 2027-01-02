@@ -142,6 +142,16 @@ class TmdbCore(private val apiKey: String) {
         }
     }
 
+    /** Filmes (ou séries) com este nome: serve para os títulos do catálogo que vieram sem o código do TMDB. null = não deu para procurar. */
+    fun porNome(nome: String, serie: Boolean): List<Item>? {
+        val limpo = nomeLimpo(nome)
+        val tipo = if (serie) "tv" else "movie"
+        return memo("nome:$tipo:${limpo.lowercase()}", 6 * 3600_000L) {
+            val o = get("/search/$tipo?include_adult=false&query=${URLEncoder.encode(limpo, "UTF-8")}") ?: return@memo null
+            itens(o["results"] as? JsonArray, tipo)
+        }
+    }
+
     internal fun parseBusca(arr: JsonArray?): Busca {
         val todos = arr.orEmpty().mapNotNull { it as? JsonObject }
         // igual ao W4LLE: se a busca bateu primeiro numa pessoa, traz os trabalhos conhecidos dela pro topo
@@ -376,6 +386,28 @@ class TmdbCore(private val apiKey: String) {
         const val IMG = "https://image.tmdb.org/t/p/"
 
         /** Endereço da imagem. Tamanhos usados pelo W4LLE: w300 (miniatura), w500 (logo/pôster), w780 (pôster grande), original. */
+        private val ENTRE_PARENTESES = Regex("""[\[(][^\])]*[\])]""")
+        private val ANO_NO_NOME = Regex("""[\[(]((?:19|20)\d{2})[\])]""")
+
+        /** "Duna (2021) [4K]" -> "Duna": o que está entre parênteses é marca do catálogo e atrapalha a busca. */
+        fun nomeLimpo(nome: String): String =
+            nome.replace(ENTRE_PARENTESES, " ").replace(Regex("""\s+"""), " ").trim().ifEmpty { nome.trim() }
+
+        private fun chaveDoNome(nome: String) = java.text.Normalizer.normalize(nomeLimpo(nome), java.text.Normalizer.Form.NFD)
+            .replace(Regex("""\p{M}+"""), "").lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
+        /**
+         * O que é com certeza o mesmo título: nome igual e, sabendo o ano, estreia no mesmo ano ou no vizinho.
+         * Com mais de um candidato devolve null (quem escolhe é a pessoa): abrir o filme errado é pior que perguntar.
+         */
+        fun oMesmo(nome: String, ano: Int?, achados: List<Item>): Item? {
+            val quando = ano ?: ANO_NO_NOME.find(nome)?.groupValues?.get(1)?.toInt()
+            val iguais = chaveDoNome(nome).let { k -> achados.filter { chaveDoNome(it.titulo) == k } }
+            if (quando == null) return iguais.singleOrNull()
+            return iguais.filter { it.ano?.toIntOrNull() == quando }.let { if (it.isEmpty()) null else return it.singleOrNull() }
+                ?: iguais.singleOrNull { i -> i.ano?.toIntOrNull()?.let { it in quando - 1..quando + 1 } == true }
+        }
+
         fun img(caminho: String?, tamanho: String): String? = caminho?.takeIf { it.isNotBlank() }?.let { IMG + tamanho + it }
 
         private val CLASSIND = setOf("L", "10", "12", "14", "16", "18")

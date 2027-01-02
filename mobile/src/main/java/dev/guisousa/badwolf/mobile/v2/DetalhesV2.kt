@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.guisousa.badwolf.mobile.data.ContentType
 import dev.guisousa.badwolf.mobile.data.Entry
 import dev.guisousa.badwolf.mobile.data.LocalStore
 import dev.guisousa.badwolf.mobile.data.Repository
@@ -167,7 +168,7 @@ fun DetalhesFilmeV2(e: Entry, nav: Nav) {
                         posicao = resume,
                         duracao = duracao,
                     ) { PlaybackQueue.start(context, listOf(e), 0) }
-                    FontesDaWeb(tmdbId?.let { FontesWeb.Titulo(it) }, e)
+                    FontesDaWeb(tmdbId, e, titulo, ficha?.a ?: e.year)
                     // Dublado/Legendado fica só dentro do player, como nos streamings (e a tela ganha espaço)
                     Acoes(
                         listOfNotNull(
@@ -284,6 +285,8 @@ fun DetalhesTmdbV2(t: TmdbCore.Item, nav: Nav) {
                             }
                         }
                     }
+                    // tocando pelo Fenix (ou ainda procurando) também dá para escolher a web: é uma fonte só, e às vezes não abre
+                    if (lancado && filme != null && (achou == null || achou.isNotEmpty())) FontesDaWeb(t.id, filme, titulo)
                     Acoes(
                         listOfNotNull(
                             filme?.takeIf { resume > 0 && achou?.isEmpty() == true }?.let { f ->
@@ -380,8 +383,9 @@ internal fun rememberAssistirWeb(aviso: Boolean = true): (Entry) -> Unit {
 /** O que a pessoa pediu para abrir, enquanto o [ModalWeb] está na tela. */
 private class PedidoWeb(val titulo: FontesWeb.Titulo, val entrada: Entry, val fonte: FontesWeb.Fonte)
 
+/** [noApp] = o título também toca por uma fonte do app: o aviso não diz que ele só existe na web. */
 @Composable
-internal fun rememberAbrirWeb(aviso: Boolean = true): (FontesWeb.Titulo, Entry, FontesWeb.Fonte?) -> Unit {
+internal fun rememberAbrirWeb(aviso: Boolean = true, noApp: Boolean = false): (FontesWeb.Titulo, Entry, FontesWeb.Fonte?) -> Unit {
     val context = LocalContext.current
     var pedido by remember { mutableStateOf<PedidoWeb?>(null) }
     var trocando by remember { mutableStateOf(false) }
@@ -398,7 +402,7 @@ internal fun rememberAbrirWeb(aviso: Boolean = true): (FontesWeb.Titulo, Entry, 
             onNavegador = { trocando = false; pedido = null; navegador = p.titulo },
         ) { f -> trocando = false; pedido = PedidoWeb(p.titulo, p.entrada, f) }
         else ModalWeb(
-            foraDoApp = FontesWeb.ehWeb(p.entrada.url), serie = p.titulo.serie, fonte = p.fonte,
+            foraDoApp = !noApp && FontesWeb.ehWeb(p.entrada.url), serie = p.titulo.serie, fonte = p.fonte,
             onTrocar = { trocando = true }, onFechar = { pedido = null },
         ) { naoMostrar ->
             pedido = null
@@ -410,7 +414,7 @@ internal fun rememberAbrirWeb(aviso: Boolean = true): (FontesWeb.Titulo, Entry, 
     return { titulo, entrada, fonte ->
         // título do app em que a pessoa escolheu uma fonte da web: ela já viu de onde vem, basta avisar na primeira vez
         val avisa = aviso && LocalStore.lerTexto(SEM_AVISO_WEB) == null &&
-            (FontesWeb.ehWeb(entrada.url) || LocalStore.lerTexto(AVISO_WEB) == null)
+            (!noApp && FontesWeb.ehWeb(entrada.url) || LocalStore.lerTexto(AVISO_WEB) == null)
         if (avisa) pedido = PedidoWeb(titulo, entrada, fonte ?: FontesWeb.porId(WebPlayerActivity.ultimaFonte(titulo)))
         else WebPlayerActivity.abrir(context, titulo, entrada, fonte)
     }
@@ -483,30 +487,72 @@ private fun AvisoNavegador(onFechar: () -> Unit, onAbrir: () -> Unit) {
 }
 
 /**
- * "Fontes da web": o mesmo título nos players de outros sites, abertos dentro do app ([WebPlayerActivity]).
+ * "Fontes da web": o mesmo título nos players de outros sites, abertos dentro do app ([WebPlayerActivity]). Aparece em
+ * todo título, mesmo nos que têm fonte do app: às vezes a única que existe não abre.
  * [entrada] é onde fica guardado o minuto: a mesma do botão Assistir, para um continuar de onde o outro parou.
+ * Sem [tmdb] (o catálogo não sabe o código de todos), procura pelo [nome]; na dúvida, pergunta qual é.
  */
 @Composable
-private fun FontesDaWeb(titulo: FontesWeb.Titulo?, entrada: Entry) {
-    if (titulo == null) return
+private fun FontesDaWeb(tmdb: Long?, entrada: Entry, nome: String, ano: Int? = null) {
     val context = LocalContext.current
-    val abrir = rememberAbrirWeb()
+    val abrir = rememberAbrirWeb(noApp = true)
+    val serie = entrada.type == ContentType.SERIES
     var aberto by remember { mutableStateOf(false) }
+    var escolhendo by remember { mutableStateOf(false) }
     var navegador by remember { mutableStateOf(false) }
+    var tentativa by remember { mutableIntStateOf(0) }
+    // null = ainda procurando; falhou = sem internet
+    var falhou by remember(nome) { mutableStateOf(false) }
+    val achados by produceState<List<TmdbCore.Item>?>(null, tmdb, nome, tentativa) {
+        if (tmdb != null) return@produceState
+        falhou = false
+        value = withContext(Dispatchers.IO) { runCatching { Repository.tmdb.porNome(nome, serie) }.getOrNull() }
+        falhou = value == null
+    }
+    var guardada by remember(entrada.url) { mutableStateOf(Repository.escolhaWeb(entrada)) }
+    val escolha = if (tmdb != null) null else guardada ?: remember(achados, ano) {
+        achados?.let { TmdbCore.oMesmo(nome, ano, it) }?.let(::escolhaDe)
+    }
+    val id = tmdb ?: escolha?.tmdb
+    val titulo = id?.let { if (serie) FontesWeb.Titulo(it, entrada.season ?: 1, entrada.episode ?: 1) else FontesWeb.Titulo(it) }
+
+    Spacer(Modifier.height(10.dp))
+    BotaoVidro("Fontes da web", Lucide.Globe, Modifier.widthIn(max = 340.dp).fillMaxWidth()) {
+        if (titulo != null) aberto = true
+        else { if (falhou) tentativa++; escolhendo = true }
+    }
+    if (escolha != null) Text(
+        "Na web: ${escolha.rotulo} · Trocar",
+        Modifier.clip(W4.Pill).clickable { escolhendo = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+        color = W4.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+    if (escolhendo) FolhaDeTitulos(
+        nome = TmdbCore.nomeLimpo(nome), serie = serie, achados = achados, falhou = falhou,
+        onFechar = { escolhendo = false }, onTentar = { tentativa++ },
+    ) { item ->
+        guardada = escolhaDe(item).also { Repository.guardarEscolhaWeb(entrada, it) }
+        escolhendo = false
+        aberto = true
+    }
+    if (titulo == null) return
     if (navegador) AvisoNavegador(onFechar = { navegador = false }) {
         navegador = false
         abrirNoNavegador(context, enderecoNoSite(titulo.tmdb, titulo.serie))
     }
-    Spacer(Modifier.height(10.dp))
-    BotaoVidro("Fontes da web", Lucide.Globe, Modifier.widthIn(max = 340.dp).fillMaxWidth()) { aberto = true }
     if (aberto) FolhaDeFontes(
         atual = WebPlayerActivity.ultimaFonte(titulo),
         testadas = WebPlayerActivity.testadas(titulo),
         serie = titulo.serie,
         onFechar = { aberto = false },
         onNavegador = { aberto = false; navegador = true },
-    ) { f -> aberto = false; abrir(titulo, entrada, f) }
+    ) { f ->
+        aberto = false
+        escolha?.let { Repository.guardarEscolhaWeb(entrada, it) } // o "Continuar" e o player também precisam saber
+        abrir(titulo, entrada, f)
+    }
 }
+
+private fun escolhaDe(i: TmdbCore.Item) = Repository.EscolhaWeb(i.id, i.titulo + (i.ano?.let { " ($it)" } ?: ""))
 
 private const val BRAVE = "com.brave.browser"
 
@@ -589,9 +635,14 @@ fun DetalhesSerieV2(show: Show, nav: Nav) {
                                 (if (Repository.progress(alvo.url) != null) "Continuar" else "Assistir") + sufixo,
                                 pos, Repository.getDuration(alvo.url),
                             ) { tocar(alvo) }
-                            if (tmdbId != null && alvo.season != null && alvo.episode != null) {
-                                FontesDaWeb(FontesWeb.Titulo(tmdbId, alvo.season, alvo.episode), alvo)
-                            }
+                            if (alvo.season != null && alvo.episode != null) FontesDaWeb(tmdbId, alvo, titulo, info?.a ?: destaque?.ano)
+                        }
+                    }
+                    // sem episódio nenhum no app: a página da série com a lista do TMDB, que toca pela web
+                    if (result != null && alvo == null && tmdbId != null) {
+                        Spacer(Modifier.height(10.dp))
+                        BotaoVidro("Fontes da web", Lucide.Globe, Modifier.widthIn(max = 340.dp).fillMaxWidth()) {
+                            nav.openTmdb(TmdbCore.Item(tmdbId, "tv", titulo, d?.poster, null, d?.nota ?: 0.0, d?.data, emptyList(), ""))
                         }
                     }
                     if (result != null && alvo == null) {

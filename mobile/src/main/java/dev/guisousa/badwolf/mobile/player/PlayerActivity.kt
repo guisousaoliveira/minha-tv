@@ -251,9 +251,34 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    private var avisoSemFonte: android.app.AlertDialog? = null
+
+    /** Filme/série: nenhuma fonte do app tocou. Em vez de deixar a tela preta, oferece as fontes da web. */
+    private fun semFonte(message: String) {
+        hideLoading()
+        if (isFinishing || avisoSemFonte?.isShowing == true) return
+        player?.stop()
+        val web = Repository.naWeb(current)
+        avisoSemFonte = android.app.AlertDialog.Builder(this)
+            .setTitle("Não abriu")
+            .setMessage(message + if (web != null) "\n\nDá para tentar pela web, no player de outro site (pode ter anúncios)." else "\n\nVolte e toque em \"Fontes da web\" para tentar por outro site.")
+            .apply {
+                if (web != null) setPositiveButton("Assistir pela web") { _, _ ->
+                    WebPlayerActivity.abrir(this@PlayerActivity, web.first, web.second)
+                    finish()
+                }
+            }
+            .setNeutralButton("Tentar de novo") { _, _ ->
+                vodRounds = 0; vodReprepares = 0; retries = 0; sourceIndex = -1
+                if (!nextSource()) playSource(current, resume = true)
+            }
+            .setNegativeButton("Voltar") { _, _ -> finish() }
+            .show()
+    }
+
     /** Filme/série: acabaram as fontes sem erro claro. Tenta todas mais uma vez, com mais paciência, antes de desistir. */
     private fun vodRetryOrGiveUp(message: String) {
-        if (vodRounds >= 1 || sources.isEmpty()) { hideLoading(); notice(message, 8000); return }
+        if (vodRounds >= 1 || sources.isEmpty()) { semFonte(message); return }
         vodRounds++
         android.util.Log.w("MinhaTV", "player: nenhuma fonte abriu, tentando todas de novo com mais tempo")
         loadingText.text = "Nenhuma fonte respondeu a tempo. Tentando de novo com mais calma…"
@@ -263,7 +288,7 @@ class PlayerActivity : ComponentActivity() {
             if (index != mine || isFinishing) return@postDelayed
             sourceIndex = -1
             retries = 0
-            if (!nextSource()) { hideLoading(); notice(message, 8000) }
+            if (!nextSource()) semFonte(message)
         }, 2_000L)
     }
     /** Filme/série: quantas vezes já reabriu na mesma posição depois de ter tocado (máx. 3). */
@@ -865,8 +890,7 @@ class PlayerActivity : ComponentActivity() {
                 return
             }
             if (nextSource()) return
-            hideLoading()
-            notice("Não foi possível continuar este conteúdo.", 8000)
+            semFonte("Não foi possível continuar este conteúdo.")
             return
         }
         // ao vivo que já estava tocando e dá qualquer erro (404, playlist estranha, rede): é sessão vencida
@@ -899,8 +923,7 @@ class PlayerActivity : ComponentActivity() {
         if (dead) {
             if (nextSource()) return
             if (isLive) { retryFromStart(); return }
-            hideLoading()
-            notice("Este conteúdo está fora do ar em todas as fontes.", 8000)
+            semFonte("Este conteúdo está fora do ar em todas as fontes do app.")
             return
         }
         if (retries < 2) {
