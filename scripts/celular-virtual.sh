@@ -35,7 +35,18 @@ if nos:
   done
   echo "não achei '$1'"
 }
-abrir() { vivo; adb shell am start -S -n $PKG/dev.guisousa.badwolf.mobile.ui.MainActivity > /dev/null; sleep "$1"; }
+# às vezes o celular virtual recém-ligado ignora o pedido de abrir: tenta de novo e, se não for, mostra o motivo
+abrir() {
+  local saida
+  for vez in 1 2 3; do
+    vivo; saida=$(adb shell am start -W -S -n $PKG/dev.guisousa.badwolf.mobile.ui.MainActivity 2>&1); sleep "$1"
+    frente "$PKG" && return
+    echo "o app não está na frente (vez $vez): $saida"
+    adb shell dumpsys activity activities | grep -m2 -E 'ResumedActivity'; echo "processo: $(adb shell pidof $PKG)"
+  done
+  adb logcat -d | grep -E "AndroidRuntime|ActivityTaskManager|ActivityManager|$PKG" | tail -40
+  foto nao-abriu-o-app; echo "o app não abriu"; exit 1
+}
 # $1 = o que digitar (incompleto, para o campo não ser confundido com o resultado), $2 = o resultado
 buscar() {
   tap_text "Buscar"; sleep 3; tap_text "Buscar filmes"; sleep 1
