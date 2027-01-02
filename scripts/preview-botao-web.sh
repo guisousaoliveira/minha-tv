@@ -7,7 +7,7 @@ source "$(dirname "$0")/celular-virtual.sh"
 adb root > /dev/null; adb wait-for-device
 adb install -r Mobile-BadWolfBeta.apk
 adb shell settings put secure immersive_mode_confirmations confirmed
-abrir 12; tap_text "Continuar sem conta"; sleep 20
+abrir 12; foto 00-abriu; tap_text "Continuar sem conta"; sleep 20; foto 00-inicio
 
 # fora do catálogo, com fonte do Fenix: antes só aparecia o Assistir
 n=1

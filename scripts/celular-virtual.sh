@@ -34,6 +34,12 @@ if nos:
     sleep 2
   done
   echo "não achei '$1'"
+  # a primeira vez diz o que havia na tela: a leitura pode ter falhado, e não o app
+  [ -n "${contei:-}" ] && return; contei=1; foto nao-achei
+  echo "leitura: $(adb shell uiautomator dump /sdcard/tela.xml 2>&1 | tail -1)"; cp /tmp/tela.xml "$OUT/nao-achei.xml"
+  echo "textos: $(grep -oE ' text="[^"]+"' /tmp/tela.xml | head -20 | tr '\n' ' ')"
+  adb shell dumpsys activity activities | grep -m2 -E 'ResumedActivity'
+  adb logcat -d | grep -E "AndroidRuntime|ANR in|FATAL|not responding" | tail -20
 }
 # às vezes o celular virtual recém-ligado ignora o pedido de abrir: tenta de novo e, se não for, mostra o motivo
 abrir() {
