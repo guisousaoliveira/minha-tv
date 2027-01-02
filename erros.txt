@@ -1,0 +1,72 @@
+--------- beginning of main
+01-02 01:06:10.595  5596  5596 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+01-02 01:06:10.595  5596  5596 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+01-02 01:06:15.530  1051  1565 E WakeLock: GCM_HB_ALARM release without a matched acquire!
+01-02 01:06:16.802   474   623 E SupplicantStaIfaceHal: Can't call setupIface, ISupplicantStaIface is null
+01-02 01:06:16.823   474   626 E WifiScanningService: wifi driver loaded received while already loaded
+01-02 01:06:16.866   474   623 E WifiScoringParams: Invalid frequency(-1), using 5G as default rssi array
+--------- beginning of system
+01-02 01:06:20.857  1168  4515 E native  : E0000 00:00:1798851980.857222    4515 ip_address_util.cc:51] Failed to connect UDP socket
+01-02 01:06:20.857  1168  4515 E native  : E0000 00:00:1798851980.857295    4515 ip_address_util.cc:20] Failed to get netmask
+01-02 01:06:20.857  1168  4515 E native  : E0000 00:00:1798851980.857453    4515 ip_address_util.cc:51] Failed to connect UDP socket
+01-02 01:06:20.857  1168  4515 E native  : E0000 00:00:1798851980.857472    4515 ip_address_util.cc:20] Failed to get netmask
+01-02 01:06:20.921   263   415 E Netd    : no such netId 101
+01-02 01:06:20.943  1168  4515 E native  : E0000 00:00:1798851980.943162    4515 ip_address_util.cc:51] Failed to connect UDP socket
+01-02 01:06:20.943  1168  4515 E native  : E0000 00:00:1798851980.943207    4515 ip_address_util.cc:20] Failed to get netmask
+01-02 01:06:20.943  1168  4515 E native  : E0000 00:00:1798851980.943477    4515 ip_address_util.cc:51] Failed to connect UDP socket
+01-02 01:06:20.943  1168  4515 E native  : E0000 00:00:1798851980.943507    4515 ip_address_util.cc:20] Failed to get netmask
+01-02 01:06:20.956   263   415 E Netd    : no such netId 101
+01-02 01:06:20.956   474   627 E ConnectivityService: Exception in networkAddRouteParcel for non-gateway: android.os.ServiceSpecificException: Machine is not on the network (code 64)
+01-02 01:06:20.956   474   627 E ConnectivityService: Exception in networkAddRouteParcel for gateway: android.os.ServiceSpecificException: Machine is not on the network (code 64)
+01-02 01:06:20.956   263   415 E Netd    : no such netId 101
+01-02 01:06:21.016   186   189 E android.system.suspend@1.0-service: Error opening kernel wakelock stats for: wakeup32: Permission denied
+01-02 01:06:21.032   186   189 E android.system.suspend@1.0-service: Error opening kernel wakelock stats for: wakeup33: Permission denied
+01-02 01:06:21.149   474   623 E WifiVendorHal: stopRssiMonitoring(l.2133) failed {.code = ERROR_NOT_AVAILABLE, .description = }
+01-02 01:06:21.315   474  1815 E WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10049, packageName=com.google.android.tvrecommendations, reason=java.lang.SecurityException: UID 10049 has no location permission
+01-02 01:06:21.370   474  3204 E WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10049, packageName=com.google.android.tvrecommendations, reason=java.lang.SecurityException: UID 10049 has no location permission
+01-02 01:06:21.475   474   516 E libprocessgroup: AddTidToCgroup failed to write '5657'; fd=113: Invalid argument
+01-02 01:06:21.475   474   516 E libprocessgroup: Failed to add task into cgroup
+01-02 01:06:21.488  1051  1565 E GmsTaskScheduler: sendWakeUpEvent called on SchedulerClientBroadcastStrategy
+01-02 01:06:21.573  1051  1565 E GmsTaskScheduler: sendWakeUpEvent called on SchedulerClientBroadcastStrategy
+01-02 01:06:21.633   263   415 E Netd    : Error adding route ::/0 -> fe80::2 wlan0 to table 1014: File exists
+01-02 01:06:21.718  2147  2168 E libc    : Access denied finding property "persist.adb.tls_server.enable"
+01-02 01:06:21.727  2147  2168 E libc    : Access denied finding property "service.adb.tls.port"
+01-02 01:06:22.028  1051  1830 E GmsTaskScheduler: sendWakeUpEvent called on SchedulerClientBroadcastStrategy
+01-02 01:06:23.933   474  3204 E WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10049, packageName=com.google.android.tvrecommendations, reason=java.lang.SecurityException: UID 10049 has no location permission
+01-02 01:06:24.404  2473  2534 E libc    : Access denied finding property "ro.odm.cast.ssid_suffix"
+01-02 01:06:24.423  2473  2473 E chromium: [2473:2473:ERROR:cert_util.cc(174)] Certs missing,
+01-02 01:06:24.423  2473  2473 E chromium: [2473:2473:ERROR:client_auth_signer.cc(205)] Cast certificate verification: CastCertError::ERR_CERTS_MISSING
+01-02 01:06:24.423  2473  2473 E chromium: [2473:2473:ERROR:cast_auth_headers.cc(169)] Unable to update signature header
+01-02 01:06:30.439   422   422 E netmgr  : qemu_pipe_open_ns:62: Could not connect to the 'pipe:qemud:network' service: Invalid argument
+01-02 01:06:30.439   422   422 E netmgr  : Failed to open QEMU pipe 'qemud:network': Invalid argument
+01-02 01:06:30.445   445   445 E wifi_forwarder: qemu_pipe_open_ns:62: Could not connect to the 'pipe:qemud:wififorward' service: Invalid argument
+01-02 01:06:30.445   445   445 E wifi_forwarder: RemoteConnection failed to initialize: RemoteConnection failed to open pipe
+01-02 01:06:43.651   157   157 E SELinux : avc:  denied  { find } for interface=android.hardware.memtrack::IMemtrack sid=u:r:gmscore_app:s0:c512,c768 pid=1051 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:hal_memtrack_hwservice:s0 tclass=hwservice_manager permissive=0
+01-02 01:06:43.652  1051  5716 E memtrack: Couldn't load memtrack module
+01-02 01:06:49.813   157   157 E SELinux : avc:  denied  { find } for interface=android.hardware.memtrack::IMemtrack sid=u:r:gmscore_app:s0:c512,c768 pid=2147 scontext=u:r:gmscore_app:s0:c512,c768 tcontext=u:object_r:hal_memtrack_hwservice:s0 tclass=hwservice_manager permissive=0
+01-02 01:06:49.814  2147  5717 E memtrack: Couldn't load memtrack module
+01-02 01:06:53.464  2473  2553 E cr_ClientAuthCredsWidevine: Server returned HTTP error code 401
+01-02 01:06:53.464  2473  2553 E cr_ClientAuthCredsWidevine: attemptCredsProvisioning. Received null response.
+01-02 01:07:15.749  2473  2473 E cr_LocalGrpcAuthService: Calling package not allowed.
+01-02 01:07:15.749  1168  1168 E LocalGrpcAuthClientImpl: invalid message
+01-02 01:07:15.749  1168  1168 E cr_AssistantManagerInternal$AssistantLocalGrpcAuthCallback: the port or token cannot be retrieved from local grpc client
+01-02 01:07:17.273  2473  2473 E cr_GrpcIpcUidPolicy: Unauthorized access attempt from com.google.android.katniss
+01-02 01:07:17.273  2473  2473 E cr_GrpcIpcSocketService: Calling package not allowed.
+01-02 01:07:17.274  1168  1168 E GrpcIpcSocketClientImpl: invalid message
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274298    4532 grpc_ipc_socket_client.cc:77] Error for usonia-ipc-socket
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274390    4532 android_grpc_builder.cc:149] Could not get a socket for binder:com.google.android.apps.mediashell:usonia-ipc-socket
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274419    4532 grpc_manager_impl.cc:634] GRPC[uri=]: Grpc cannot connect to host {UNDEFINED}
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274446    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274466    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274481    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274495    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274510    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274525    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274540    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274546    4532 ipc_common.h:486] Error in fetching local device info: [error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274556    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274571    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274577    4532 directory_service_with_grpc_ipc.cc:277] IPC for DirectoryService.UpdateStateObservers closed: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274587    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274593    4532 directory_service_with_grpc_ipc.cc:378] IPC for DirectoryService.UpdateMessageObservers closed: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
+01-02 01:07:17.274  1168  4532 E native  : E0000 00:00:1798852037.274601    4532 grpc_manager_impl.cc:782] GRPC[uri=]: status=[error_code=RESOURCE_EXHAUSTED, error_message=Cannot create a channel. Call to binder:com.google.android.apps.mediashell:usonia-ipc-socket ignored.]
